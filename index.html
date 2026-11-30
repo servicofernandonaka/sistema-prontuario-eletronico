@@ -2205,7 +2205,9 @@ async function renderPedidos(c){
   h+=pedidos.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+pedidos.map(a=>
     '<div class="ped-row"><div class="ped-q">'+esc(quandoTxt(a))+'<small>'+(a.duracao_min||30)+' min</small></div>'+
     '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(telDaConsulta(a)?'<div class="muted">'+esc(telDaConsulta(a))+'</div>':'')+
-      (a.observacao?'<div class="muted">Motivo: '+esc(a.observacao)+'</div>':'')+'</div>'+
+      (a.observacao?'<div class="muted">Motivo: '+esc(a.observacao)+'</div>':'')+
+      (a.dados_paciente?'<div class="muted">'+esc([a.dados_paciente.nascimento?'nasc. '+dataBRsimples(a.dados_paciente.nascimento):'',a.dados_paciente.cpf?'CPF '+fmtCPF(a.dados_paciente.cpf):'',a.dados_paciente.email||''].filter(Boolean).join(' · '))+'</div>':'')+
+      (a.paciente_id?'':'<div class="muted" style="font-size:11.5px">Ao aprovar, o cadastro é criado (ou ligado ao existente).</div>')+'</div>'+
     '<div class="ag-ac"><button class="btn primary sm" data-aprovar="'+esc(a.id)+'">Aprovar</button><button class="btn ghost sm" data-recusar="'+esc(a.id)+'">Recusar</button>'+(a.paciente_id?'':'<button class="btn ghost sm" data-cadastrar="'+esc(a.id)+'" title="Criar o cadastro deste paciente já com nome e telefone">Cadastrar</button>')+'</div></div>').join('')+'</div></div>'
     :'<div class="empty">Nenhum pedido novo. Quando um paciente marcar pelo link público, ele aparece aqui.</div>';
   h+='<div class="ped-sec">🔔 Lembretes de amanhã <small>'+esc(nAmanha)+' · '+lembr.length+' consulta(s)</small></div>';
@@ -2225,17 +2227,20 @@ async function renderPedidos(c){
   const prof=()=>(typeof profCache!=='undefined'&&profCache&&profCache.nome)||'';
   box.querySelectorAll('[data-aprovar]').forEach(b=>b.onclick=async()=>{
     const a=achar(b.dataset.aprovar); b.disabled=true;
+    const nomePedido=nomeDaConsulta(a);
+    const pid=await garantirPacienteDaConsulta(a); if(!pid){ b.disabled=false; return; }
     let link=''; try{ link=await novoLinkConsulta(a.id,{status:'marcada'}); }
     catch(e){ const {error}=await sb.from('pep_agenda').update({status:'marcada'}).eq('id',a.id); if(error){ b.disabled=false; toast('Não consegui aprovar: '+error.message,true); return; } }
     toast('Pedido aprovado ✓'); contarPedidos();
     const tel=telDaConsulta(a);
-    if(tel&&confirm('Avisar '+nomeCurto(nomeDaConsulta(a))+' pelo WhatsApp que a consulta foi confirmada?'))
-      abrirWhats(tel,'Olá, '+nomeCurto(nomeDaConsulta(a))+'! Sua consulta'+(prof()?' com '+prof():'')+' está marcada para '+quandoTxt(a,true)+'.'+(link?'\n\nPara ver os detalhes, confirmar, desmarcar ou responder a pré-consulta (2 minutos): '+link:''));
+    if(tel&&confirm('Avisar '+nomeCurto(nomePedido)+' pelo WhatsApp que a consulta foi confirmada?'))
+      abrirWhats(tel,'Olá, '+nomeCurto(nomePedido)+'! Sua consulta'+(prof()?' com '+prof():'')+' está marcada para '+quandoTxt(a,true)+'.'+(link?'\n\nPara ver os detalhes, confirmar, desmarcar ou responder a pré-consulta (2 minutos): '+link:''));
     renderMain(); });
   box.querySelectorAll('[data-recusar]').forEach(b=>b.onclick=async()=>{
     const a=achar(b.dataset.recusar);
     if(!confirm('Recusar o pedido de '+nomeDaConsulta(a)+' ('+quandoTxt(a)+')?')) return;
-    const {error}=await sb.from('pep_agenda').update({status:'cancelada'}).eq('id',a.id);
+    const rc={status:'cancelada'}; if('dados_paciente' in a) rc.dados_paciente=null;
+    const {error}=await sb.from('pep_agenda').update(rc).eq('id',a.id);
     if(error){ toast('Não consegui recusar: '+error.message,true); return; }
     toast('Pedido recusado'); contarPedidos();
     const tel=telDaConsulta(a);
@@ -2413,24 +2418,65 @@ $('mx-juntar').onclick=async()=>{
   await todosPacientes(true); await carregarPacientes(); await abrirPacientePorId(manter,false); };
 
 // ---------- cadastrar o paciente de um pedido online (procura duplicados antes) ----------
+const fmtCPF=c=>{ c=soDigitos(c); return c.length===11?c.slice(0,3)+'.'+c.slice(3,6)+'.'+c.slice(6,9)+'-'+c.slice(9):c; };
 function abrirCadastroDaConsulta(a){
+  const dp=a.dados_paciente||{};
   abrirModalPaciente(null,a.id); $('np-nome').value=a.nome||''; $('np-tel').value=formatarTel(a.telefone||'');
+  if(dp.nascimento) $('np-nasc').value=dp.nascimento; if(dp.cpf) $('np-cpf').value=fmtCPF(dp.cpf); if(dp.email&&emailOK) $('np-email').value=dp.email;
   toast('Complete o cadastro (CPF, nascimento e e-mail liberam o portal do paciente)'); }
+// procura a mesma pessoa: CPF igual primeiro; depois mesmo nome+nascimento, celular ou nome parecido
+async function duplicadosDaConsulta(a){
+  const dp=a.dados_paciente||{}; let lista=[]; try{ lista=await todosPacientes(); }catch(e){}
+  const porCpf=dp.cpf?lista.filter(p=>soDigitos(p.cpf)===dp.cpf).map(p=>({p,motivos:['mesmo CPF']})):[];
+  const outros=(await possiveisDuplicados({nome:a.nome,telefone:a.telefone,nasc:dp.nascimento})).filter(d=>!porCpf.some(x=>x.p.id===d.p.id));
+  return porCpf.concat(outros); }
+// mostra os parecidos e devolve a escolha: id do existente, 'novo' ou null (cancelou)
+let dupResolver=null;
+document.querySelectorAll('#m-dup [data-close]').forEach(b=>b.addEventListener('click',()=>{ if(dupResolver){ const r=dupResolver; dupResolver=null; r(null); } }));
+function escolherDuplicado(a,dups,textoNovo){
+  return new Promise(res=>{ dupResolver=res;
+    $('dup-txt').textContent='Encontrei cadastros parecidos com "'+(a.nome||'')+'"'+(a.telefone?' ('+formatarTel(a.telefone)+')':'')+'. Se for a mesma pessoa, ligue a consulta ao cadastro que já existe.';
+    $('dup-lista').innerHTML=dups.map(d=>'<button class="ag-opt" data-dupv="'+esc(d.p.id)+'"><b>'+esc(d.p.nome)+'</b>'+
+      ' <span class="muted">· '+esc([d.p.data_nascimento?dataBRsimples(d.p.data_nascimento):'',d.p.cpf?'CPF '+d.p.cpf:'',d.p.telefone?formatarTel(d.p.telefone):''].filter(Boolean).join(' · '))+'</span>'+
+      '<br><span class="chip" style="background:#fff4e0;color:#8a5a00">'+esc(d.motivos.join(', '))+'</span> <span style="color:#0a6fbd;font-weight:700">É este: vincular ›</span></button>').join('');
+    $('dup-lista').querySelectorAll('[data-dupv]').forEach(bt=>bt.onclick=()=>{ dupResolver=null; closeM('m-dup'); res(bt.dataset.dupv); });
+    $('dup-novo').textContent=textoNovo||'Não é nenhum destes: cadastrar novo';
+    $('dup-novo').onclick=()=>{ dupResolver=null; closeM('m-dup'); res('novo'); };
+    openM('m-dup'); }); }
+// liga a consulta a um paciente: existente (completa campos vazios com o que ele informou) ou novo (criado com os dados do pedido)
+async function garantirPacienteDaConsulta(a){
+  if(a.paciente_id) return a.paciente_id;
+  const dp=a.dados_paciente||{}, dups=await duplicadosDaConsulta(a);
+  let escolha='novo';
+  if(dups.length){ escolha=await escolherDuplicado(a,dups,'Não é nenhum destes: criar cadastro novo e aprovar'); if(!escolha) return null; }
+  let pid;
+  if(escolha==='novo'){
+    const rec={nome:String(a.nome||'').trim()||'(sem nome)',telefone:a.telefone?formatarTel(a.telefone):null,data_nascimento:dp.nascimento||null,cpf:dp.cpf?fmtCPF(dp.cpf):null};
+    if(emailOK&&dp.email) rec.email=dp.email;
+    const {data,error}=await sb.from('pep_pacientes').insert(rec).select().single();
+    if(error){ toast('Não consegui criar o cadastro: '+error.message,true); return null; }
+    pid=data.id; registrarAcesso('cadastro',pid,'cadastro criado a partir do agendamento online');
+  } else {
+    pid=escolha; const ex=(await todosPacientes()).find(p=>p.id===pid)||{}, up={};
+    if(!ex.data_nascimento&&dp.nascimento) up.data_nascimento=dp.nascimento; if(!soDigitos(ex.cpf)&&dp.cpf) up.cpf=fmtCPF(dp.cpf);
+    if(emailOK&&!ex.email&&dp.email) up.email=dp.email; if(!soDigitos(ex.telefone)&&a.telefone) up.telefone=formatarTel(a.telefone);
+    if(Object.keys(up).length) await sb.from('pep_pacientes').update(up).eq('id',pid);
+  }
+  const lig={paciente_id:pid,nome:null}; if('dados_paciente' in a) lig.dados_paciente=null;
+  const {error}=await sb.from('pep_agenda').update(lig).eq('id',a.id);
+  if(error){ toast('Cadastro pronto, mas não consegui ligar à consulta: '+error.message,true); return null; }
+  todosPacientes(true).then(()=>carregarPacientes()).catch(()=>{});
+  a.paciente_id=pid; return pid; }
 async function cadastrarDaConsulta(a){
   if(!a) return;
-  const dups=await possiveisDuplicados({nome:a.nome,telefone:a.telefone});
+  const dups=await duplicadosDaConsulta(a);
   if(!dups.length){ abrirCadastroDaConsulta(a); return; }
-  $('dup-txt').textContent='Encontrei cadastros parecidos com "'+(a.nome||'')+'"'+(a.telefone?' ('+formatarTel(a.telefone)+')':'')+'. Se for a mesma pessoa, ligue a consulta ao cadastro que já existe.';
-  $('dup-lista').innerHTML=dups.map(d=>'<button class="ag-opt" data-dupv="'+esc(d.p.id)+'"><b>'+esc(d.p.nome)+'</b>'+
-    ' <span class="muted">· '+esc([d.p.data_nascimento?idade(d.p.data_nascimento):'',d.p.telefone?formatarTel(d.p.telefone):''].filter(Boolean).join(' · '))+'</span>'+
-    '<br><span class="chip" style="background:#fff4e0;color:#8a5a00">'+esc(d.motivos.join(', '))+'</span> <span style="color:#0a6fbd;font-weight:700">Vincular a este ›</span></button>').join('');
-  $('dup-lista').querySelectorAll('[data-dupv]').forEach(bt=>bt.onclick=async()=>{
-    const {error}=await sb.from('pep_agenda').update({paciente_id:bt.dataset.dupv,nome:null}).eq('id',a.id);
-    if(error){ toast('Não consegui vincular: '+error.message,true); return; }
-    closeM('m-dup'); toast('Consulta ligada ao cadastro existente ✓'); renderMain(); });
-  $('dup-novo').onclick=()=>{ closeM('m-dup'); abrirCadastroDaConsulta(a); };
-  openM('m-dup');
-}
+  const e=await escolherDuplicado(a,dups); if(!e) return;
+  if(e==='novo'){ abrirCadastroDaConsulta(a); return; }
+  const lig={paciente_id:e,nome:null}; if('dados_paciente' in a) lig.dados_paciente=null;
+  const {error}=await sb.from('pep_agenda').update(lig).eq('id',a.id);
+  if(error){ toast('Não consegui vincular: '+error.message,true); return; }
+  toast('Consulta ligada ao cadastro existente ✓'); renderMain(); }
 
 // ---------- pré-consulta (respondida pelo paciente no link pessoal) ----------
 const PC_CAMPOS=[['motivo','Motivo da consulta'],['desde','Desde quando'],['remedios','Remédios em uso (relato do paciente)'],['alergias','Alergias (relato)'],['doencas','Doenças e cirurgias prévias'],['outros','Outras informações']];
@@ -4292,7 +4338,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-11-30.1 · juntar cadastros';
+const VERSAO='2026-11-30.2 · cadastro ao aprovar';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);

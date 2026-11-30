@@ -43,4 +43,16 @@ ok(normalizarPreconsulta(null) === null && normalizarPreconsulta({ motivo: "ok\u
 await chamar({ acao: "cancelar", token: TOK });
 r = await chamar({ acao: "preconsulta", token: TOK, aceite: true, respostas: { motivo: "x" } });
 ok(r.s === 409, "não aceita em consulta cancelada");
+// ---------- pedido pela página pública com dados para o cadastro ----------
+const inseridos = [];
+Object.assign(deps, { configPorSlug: async () => ({ owner_id: "dr", config: { ativo: true, nome_publico: "Dr. Teste", antecedencia_horas: 0, janela_dias: 30, dias: { 1: [["08:00", "12:00"]], 2: [["08:00", "12:00"]], 3: [["08:00", "12:00"]], 4: [["08:00", "12:00"]], 5: [["08:00", "12:00"]] } } }),
+  inserir: async (row) => { inseridos.push(row); return { ok: true }; } });
+const base = { acao: "solicitar", slug: "slugteste01", nome: "Joana Lima", telefone: "(11) 97777-6666", data: "2026-11-30", hora: "09:00", aceite: true };
+r = await chamar({ ...base }); ok(r.s === 400 && r.j.erro === "nascimento_invalido", "data de nascimento é obrigatória");
+r = await chamar({ ...base, nascimento: "2030-01-01" }); ok(r.s === 400 && r.j.erro === "nascimento_invalido", "nascimento no futuro é recusado");
+r = await chamar({ ...base, nascimento: "1985-07-20", cpf: "123.456.789-00" }); ok(r.s === 400 && r.j.erro === "cpf_invalido", "CPF com dígito errado é recusado");
+r = await chamar({ ...base, nascimento: "1985-07-20", email: "joana@" }); ok(r.s === 400 && r.j.erro === "email_invalido", "e-mail inválido é recusado");
+r = await chamar({ ...base, nascimento: "1985-07-20", cpf: "529.982.247-25", email: " Joana@Exemplo.com " });
+ok(r.s === 200 && inseridos.at(-1).dados_paciente.nascimento === "1985-07-20" && inseridos.at(-1).dados_paciente.cpf === "52998224725" && inseridos.at(-1).dados_paciente.email === "joana@exemplo.com", "guarda nascimento, CPF (só números) e e-mail para o cadastro");
+r = await chamar({ ...base, hora: "09:30", nascimento: "1985-07-20" }); ok(r.s === 200 && !("cpf" in inseridos.at(-1).dados_paciente), "CPF e e-mail são opcionais");
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);

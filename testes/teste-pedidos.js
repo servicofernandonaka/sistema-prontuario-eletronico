@@ -9,8 +9,11 @@ const srv=http.createServer((q,r)=>{let f=path.join(ROOT,decodeURIComponent(q.ur
   const popups=[]; ctx.on('page',p=>popups.push(p.url()));
   await page.addInitScript(()=>{ window.confirm=()=>true; window.open=(u)=>{ (window._abertos=window._abertos||[]).push(u); return null; }; });
   const {db,log}=await instalar(page);
+  db.pep_agenda.find(x=>x.id==='a1').dados_paciente={nascimento:'1990-03-04',cpf:'11144477735',email:'joao@ex.com'};
+  db.pep_agenda.find(x=>x.id==='a2').dados_paciente={nascimento:'1970-01-01'};
   await page.goto('http://localhost:8765/index.html'); await page.waitForTimeout(2500);
-  const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) process.exitCode=1;};
+  const soD=v=>String(v||'').replace(/\D/g,'');
+const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) process.exitCode=1;};
   ok(await page.isVisible('#view-app'),'app aberto com sessão simulada');
   ok((await page.textContent('#ped-n'))==='2' && await page.isVisible('#ped-n'),'contador lateral mostra 2 pedidos (ignora pedido passado)');
   ok(await page.isVisible('#st-pedbox'),'card de pedidos no painel inicial');
@@ -23,12 +26,14 @@ const srv=http.createServer((q,r)=>{let f=path.join(ROOT,decodeURIComponent(q.ur
   await page.click('[data-aprovar="a1"]'); await page.waitForTimeout(800);
   const a1=db.pep_agenda.find(x=>x.id==='a1');
   ok(a1.status==='marcada'&&/^[0-9a-f]{64}$/.test(a1.token_hash||''),'aprovar → marcada com token_hash');
+  const pJoao=db.pep_pacientes.find(x=>x.nome==='João Pedido');
+  ok(pJoao&&a1.paciente_id===pJoao.id&&pJoao.data_nascimento==='1990-03-04'&&pJoao.cpf==='111.444.777-35'&&pJoao.email==='joao@ex.com'&&a1.dados_paciente===null,'aprovar cria o cadastro com os dados do pedido e liga a consulta');
   let ab=await page.evaluate(()=>window._abertos||[]);
   ok(ab.length===1&&ab[0].includes('wa.me/5511977776666')&&decodeURIComponent(ab[0]).includes('consulta.html#'),'WhatsApp de aprovação com link pessoal');
   console.log('   msg:',decodeURIComponent(ab[0].split('text=')[1]).replace(/\n/g,' | '));
   ok((await page.textContent('#ped-n'))==='1','contador cai para 1');
   await page.click('[data-recusar="a2"]'); await page.waitForTimeout(800);
-  ok(db.pep_agenda.find(x=>x.id==='a2').status==='cancelada','recusar → cancelada');
+  ok(db.pep_agenda.find(x=>x.id==='a2').status==='cancelada'&&db.pep_agenda.find(x=>x.id==='a2').dados_paciente===null,'recusar → cancelada e apaga os dados do pedido');
   ok(await page.isHidden('#ped-n'),'contador some com 0 pedidos');
   await page.click('[data-lembrar="a3"]'); await page.waitForTimeout(800);
   const a3=db.pep_agenda.find(x=>x.id==='a3');
@@ -52,6 +57,20 @@ const srv=http.createServer((q,r)=>{let f=path.join(ROOT,decodeURIComponent(q.ur
   ok(novoP&&a4.paciente_id===novoP.id&&a4.nome===null,'consulta ligada ao paciente recém-cadastrado');
   await page.click('#btn-novo-pac'); await page.waitForTimeout(200); await page.fill('#np-nome','Outro Paciente'); await page.click('#np-save'); await page.waitForTimeout(900);
   ok(db.pep_agenda.filter(x=>x.paciente_id&&x.paciente_id===(db.pep_pacientes.find(y=>y.nome==='Outro Paciente')||{}).id).length===0,'cadastro comum não mexe em consulta nenhuma');
+  // aprovar pedido de quem já tem ficha (mesmo CPF) → vincula e completa o e-mail
+  db.pep_agenda.push({id:'a9',profissional_id:db.pep_agenda[0].profissional_id,nome:'Mª Aparecida',telefone:'11900001111',data:db.pep_agenda[0].data,hora:'15:30',duracao_min:30,status:'solicitada',origem:'publico',
+    dados_paciente:{nascimento:'1960-05-01',cpf:'12345678909',email:'maria.nova@ex.com'}});
+  await page.click('#btn-agconsultas'); await page.click('#btn-pedidos'); await page.waitForTimeout(800);
+  await page.click('[data-aprovar="a9"]'); await page.waitForTimeout(600);
+  ok(await page.isVisible('#m-dup')&&(await page.textContent('#dup-lista')).includes('mesmo CPF'),'aprovar acha a ficha existente pelo CPF');
+  await page.click('[data-dupv="p1"]'); await page.waitForTimeout(900);
+  const a9=db.pep_agenda.find(x=>x.id==='a9');
+  ok(a9.paciente_id==='p1'&&a9.status==='marcada'&&db.pep_pacientes.find(x=>x.id==='p1').email==='maria.nova@ex.com'&&db.pep_pacientes.filter(x=>soD(x.cpf)==='12345678909').length===1,'vincula, aprova e completa o e-mail vazio sem duplicar');
+  // cancelar a escolha não aprova
+  db.pep_agenda.push({id:'a10',profissional_id:db.pep_agenda[0].profissional_id,nome:'Maria Aparecida Souza',telefone:'11988887777',data:db.pep_agenda[0].data,hora:'16:30',duracao_min:30,status:'solicitada',origem:'publico',dados_paciente:{nascimento:'1960-05-01'}});
+  await page.click('#btn-agconsultas'); await page.click('#btn-pedidos'); await page.waitForTimeout(800);
+  await page.click('[data-aprovar="a10"]'); await page.waitForTimeout(500); await page.click('#m-dup .mf [data-close]'); await page.waitForTimeout(400);
+  ok(db.pep_agenda.find(x=>x.id==='a10').status==='solicitada'&&!db.pep_agenda.find(x=>x.id==='a10').paciente_id,'fechar a janela não aprova nem cadastra');
   // duplicados: pedido online de quem já é paciente (mesmo celular) → oferece vincular
   db.pep_agenda.push({id:'a7',profissional_id:db.pep_agenda[0].profissional_id,nome:'Maria A Souza',telefone:'11988887777',data:db.pep_agenda[0].data,hora:'11:30',duracao_min:30,status:'solicitada',origem:'publico'});
   await page.click('#btn-agconsultas'); await page.click('#btn-pedidos'); await page.waitForTimeout(800);

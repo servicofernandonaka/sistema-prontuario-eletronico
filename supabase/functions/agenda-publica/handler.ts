@@ -2,7 +2,8 @@
 // Ações (POST JSON):
 //   info      {slug}                                    → nome do médico, duração, modo e janela de datas
 //   horarios  {slug, de?, ate?}                         → horários livres por dia
-//   solicitar {slug,nome,telefone,data,hora,motivo?,aceite,site?} → cria o pedido; devolve o token do link do paciente
+//   solicitar {slug,nome,telefone,nascimento,cpf?,email?,data,hora,motivo?,aceite,site?} → cria o pedido; devolve o token do link do paciente
+//             (nascimento/CPF/e-mail vão em dados_paciente e viram o cadastro quando o médico aprova)
 //   consulta  {token}  | confirmar {token} | cancelar {token}   → o paciente vê, confirma ou cancela a própria consulta
 //   preconsulta {token, respostas, aceite}                  → o paciente envia a pré-consulta (as respostas nunca são devolvidas pelo link)
 // Segurança: o token do paciente é aleatório (só o hash fica no banco); respostas iguais para token inexistente;
@@ -78,6 +79,9 @@ export function horariosDoDia(cfg: Cfg, dia: string, ocupados: Ocupado[], agora:
 
 const primeiroNome = (n: string | null) => String(n || "").trim().split(/\s+/)[0] || "";
 export const soDigitos = (v: unknown) => String(v ?? "").replace(/\D/g, "");
+export const cpfValido = (v: unknown) => { const c = soDigitos(v); if (c.length !== 11 || /^(\d)\1+$/.test(c)) return false;
+  const dv = (n: number) => { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
+  return dv(9) === +c[9] && dv(10) === +c[10]; };
 const telefoneOK = (v: string) => { const d = soDigitos(v).replace(/^55(?=\d{10,11}$)/, ""); return /^\d{10,11}$/.test(d) ? d : ""; };
 
 // pré-consulta: só textos curtos e escalas 0–3 (PHQ-2 e GAD-2); qualquer outro campo é descartado
@@ -126,6 +130,11 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (nome.length < 3 || nome.length > 80 || !/\p{L}/u.test(nome)) return json(deps, 400, { erro: "nome_invalido" });
     if (!tel) return json(deps, 400, { erro: "telefone_invalido" });
     if (!data || hora == null) return json(deps, 400, { erro: "horario_invalido" });
+    const nasc = isoData(b?.nascimento);
+    if (!nasc || nasc < "1900-01-01" || nasc > agora.data) return json(deps, 400, { erro: "nascimento_invalido" });
+    const cpf = soDigitos(b?.cpf); if (cpf && !cpfValido(cpf)) return json(deps, 400, { erro: "cpf_invalido" });
+    const email = String(b?.email || "").trim().toLowerCase().slice(0, 120);
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json(deps, 400, { erro: "email_invalido" });
     const oc = await deps.ocupados(owner, data, data);
     if (!horariosDoDia(cfg, data, oc, agora).includes(fmt(hora))) return json(deps, 409, { erro: "horario_indisponivel" });
     if ((await deps.contarPendentes(owner)) >= 40) return json(deps, 429, { erro: "muitos_pedidos" });
@@ -133,7 +142,8 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const token = b64url(deps.aleatorio(24));
     const status = cfg.modo === "confirmar" ? "marcada" : "solicitada";
     const r = await deps.inserir({ profissional_id: owner, nome, telefone: tel, data, hora: fmt(hora), duracao_min: cfg.duracao_min, tipo: "Consulta (agendamento online)",
-      status, origem: "publico", observacao: motivo || null, token_hash: await sha256(token) });
+      status, origem: "publico", observacao: motivo || null, token_hash: await sha256(token),
+      dados_paciente: { nascimento: nasc, ...(cpf ? { cpf } : {}), ...(email ? { email } : {}) } });
     if (!r.ok) return json(deps, r.conflito ? 409 : 500, { erro: r.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
     return json(deps, 200, { ok: true, status, token, data, hora: fmt(hora), medico: cfg.nome_publico });
   }
