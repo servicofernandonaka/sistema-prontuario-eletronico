@@ -1,0 +1,32 @@
+// Juntar cadastros duplicados pela ficha do paciente (a função SQL é testada em teste-mesclar.sql).
+const {chromium}=require('playwright'); const {instalar}=require('./supa-sim.js');
+const http=require('http'),fs=require('fs'),path=require('path'),os=require('os');
+const ROOT=path.resolve(__dirname,'..');
+const srv=http.createServer((q,r)=>{let f=path.join(ROOT,decodeURIComponent(q.url.split(/[?#]/)[0]));if(f.endsWith('/'))f+='index.html';
+  fs.readFile(f,(e,d)=>{if(e){r.writeHead(404);return r.end();}r.writeHead(200,{'content-type':f.endsWith('.html')?'text/html':f.endsWith('.js')?'text/javascript':'application/octet-stream'});r.end(d);});}).listen(8772);
+const ok=(c,m)=>{console.log((c?'PASS ':'FAIL ')+m); if(!c) process.exitCode=1;};
+(async()=>{
+  const b=await chromium.launch(); const ctx=await b.newContext({serviceWorkers:'block',viewport:{width:1280,height:900}}); const page=await ctx.newPage(); const errs=[];
+  page.on('pageerror',e=>errs.push(e.message)); await page.addInitScript(()=>{ window.confirm=()=>true; });
+  const {db,log}=await instalar(page);
+  db.pep_pacientes.push({id:'p2',nome:'Maria A. Souza',telefone:'11988887777',data_nascimento:null,cpf:null,email:'maria@ex.com',cns:'700000000000005'});
+  db.pep_atendimentos=[{id:'t1',paciente_id:'p1'},{id:'t2',paciente_id:'p2'},{id:'t3',paciente_id:'p2'},{id:'t4',paciente_id:'p2'}];
+  db.pep_agenda.push({id:'a8',paciente_id:'p2',data:'2026-12-10',hora:'10:00',status:'marcada',profissional_id:db.pep_agenda[0].profissional_id});
+  await page.goto('http://localhost:8772/index.html'); await page.waitForTimeout(1800);
+  await page.evaluate(()=>abrirPacientePorId('p1',false)); await page.waitForTimeout(1000);
+  await page.click('button:has-text("Juntar duplicado")'); await page.waitForTimeout(700);
+  ok((await page.textContent('#mx-sug')).includes('Maria A. Souza')&&(await page.textContent('#mx-sug')).includes('mesmo celular'),'sugere o cadastro parecido');
+  await page.click('#mx-sug [data-mx="p2"]'); await page.waitForTimeout(700);
+  const cmp=await page.textContent('#mx-cmp');
+  ok(cmp.includes('SERÁ APAGADO')&&cmp.includes('FICA'),'mostra lado a lado o que fica e o que será apagado');
+  ok(await page.isChecked('input[name="mx-fica"][value="p2"]'),'por padrão fica o cadastro com mais atendimentos');
+  await page.screenshot({path:path.join(os.tmpdir(),'mesclar.png')});
+  ok(await page.isDisabled('#mx-juntar'),'só junta depois de confirmar');
+  await page.check('input[name="mx-fica"][value="p1"]'); await page.check('#mx-ok'); await page.click('#mx-juntar'); await page.waitForTimeout(1500);
+  const rpc=log.find(l=>l.rpc==='pep_mesclar_pacientes');
+  ok(rpc&&rpc.b.p_manter==='p1'&&rpc.b.p_remover==='p2','chama a função do banco com o cadastro escolhido');
+  ok(!db.pep_pacientes.some(x=>x.id==='p2')&&db.pep_atendimentos.every(x=>x.paciente_id==='p1')&&db.pep_agenda.find(x=>x.id==='a8').paciente_id==='p1','tudo passa para o cadastro que fica');
+  ok(db.pep_pacientes.find(x=>x.id==='p1').email==='maria@ex.com','campos vazios completados');
+  ok((await page.textContent('#main-content')).includes('Maria Aparecida Souza')&&!(await page.textContent('#pac-list')).includes('Maria A. Souza'),'abre o cadastro que ficou e some da lista o apagado');
+  console.log('erros:',errs); await b.close(); srv.close();
+})();

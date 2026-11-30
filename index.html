@@ -464,6 +464,13 @@
   .pc-chip{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:20px;background:#e6f7ef;color:#17995c;border:0;cursor:pointer;font-family:inherit}
   .pcm dl{margin:0;display:grid;gap:10px}.pcm dt{font-size:12px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
   .pcm dd{margin:2px 0 0;white-space:pre-wrap}
+  .mx-cmp{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .mx-col{border:2px solid var(--line);border-radius:14px;padding:12px;cursor:pointer;font-size:13.5px;display:block}
+  .mx-col.on{border-color:#0a6fbd;background:var(--brand-050,#eef6fd)}
+  .mx-col .t{display:flex;gap:8px;align-items:center;font-weight:700;margin-bottom:6px}
+  .mx-col dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}.mx-col dt{color:var(--muted)}.mx-col dd{margin:0;word-break:break-word}
+  .mx-col .fica{font-size:11.5px;font-weight:700;color:#17995c}.mx-col:not(.on) .fica{color:#c62828}
+  @media (max-width:640px){ .mx-cmp{grid-template-columns:1fr} }
   .pt-st{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px}
   .pt-acs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
   .pt-log{margin-top:10px;max-height:260px;overflow:auto;border-top:1px solid var(--line)}
@@ -1095,6 +1102,23 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
   <div class="mf"><button class="btn ghost" id="mod-salvar">Salvar o SOAP atual como modelo</button><button class="btn primary" data-close>Fechar</button></div>
 </div></div>
 
+<div class="overlay" id="m-mesclar"><div class="modal" style="max-width:640px">
+  <div class="mh"><span>Juntar cadastros duplicados</span><button class="x" data-close>✕</button></div>
+  <div class="mb">
+    <div id="mx-passo1">
+      <div class="muted" style="margin-bottom:8px">Qual outro cadastro é a <b>mesma pessoa</b> que <b id="mx-nome"></b>?</div>
+      <div id="mx-sug"></div>
+      <input id="mx-busca" class="f" placeholder="Ou busque pelo nome…" autocomplete="off" style="margin-top:8px">
+      <div id="mx-res" class="ag-resultados" style="margin-top:6px"></div>
+    </div>
+    <div id="mx-passo2" hidden>
+      <div class="muted" style="margin-bottom:8px">Escolha qual cadastro <b>fica</b>. Tudo o que está no outro (atendimentos, consultas, exames, vacinas, documentos, portal) passa para ele; os campos vazios são completados com os dados do outro, e o outro cadastro é <b>apagado</b>.</div>
+      <div class="mx-cmp" id="mx-cmp"></div>
+      <label style="display:flex;gap:8px;align-items:flex-start;margin-top:12px;font-size:13.5px"><input type="checkbox" id="mx-ok" style="margin-top:3px"> <span>Confirmo que os dois cadastros são da <b>mesma pessoa</b>. Esta ação não pode ser desfeita.</span></label>
+    </div>
+  </div>
+  <div class="mf"><button class="btn ghost" id="mx-voltar" hidden>‹ Escolher outro</button><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="mx-juntar" hidden disabled>Juntar cadastros</button></div>
+</div></div>
 <div class="overlay" id="m-dup"><div class="modal" style="max-width:520px">
   <div class="mh"><span>Este paciente já está cadastrado?</span><button class="x" data-close>✕</button></div>
   <div class="mb"><div class="muted" style="margin-bottom:10px" id="dup-txt"></div><div id="dup-lista" class="ag-resultados" style="max-height:300px"></div></div>
@@ -2341,6 +2365,53 @@ async function renderAgOnline(c){
   desenharLink();
 }
 
+// ---------- juntar cadastros duplicados (função pep_mesclar_pacientes no banco: tudo ou nada) ----------
+let mxAtual=null, mxOutro=null, mxManter=null;
+async function contarDoPaciente(id){
+  const q=t=>sb.from(t).select('id',{count:'exact',head:true}).eq('paciente_id',id).then(r=>r.error?null:(r.count||0),()=>null);
+  const [at,ag]=await Promise.all([q('pep_atendimentos'),agendaOK?q('pep_agenda'):Promise.resolve(null)]); return {at,ag}; }
+function abrirMesclar(p){
+  mxAtual=p; mxOutro=null; $('mx-nome').textContent=p.nome; $('mx-passo1').hidden=false; $('mx-passo2').hidden=true; $('mx-voltar').hidden=true; $('mx-juntar').hidden=true;
+  $('mx-busca').value=''; $('mx-res').innerHTML=''; $('mx-sug').innerHTML='<div class="muted" style="font-size:13px">Procurando parecidos…</div>';
+  openM('m-mesclar');
+  possiveisDuplicados({nome:p.nome,telefone:p.telefone,nasc:p.data_nascimento,excluirId:p.id}).then(d=>{
+    $('mx-sug').innerHTML=d.length?'<div style="font-size:12.5px;font-weight:700;margin-bottom:4px">Parecidos</div><div class="ag-resultados">'+d.map(x=>opcaoMx(x.p,x.motivos.join(', '))).join('')+'</div>'
+      :'<div class="muted" style="font-size:13px">Nenhum cadastro parecido encontrado automaticamente. Use a busca.</div>';
+    ligarOpcoesMx($('mx-sug')); }); }
+function opcaoMx(x,motivo){ return '<button class="ag-opt" data-mx="'+esc(x.id)+'"><b>'+esc(x.nome)+'</b> <span class="muted">· '+esc([x.data_nascimento?dataBRsimples(x.data_nascimento):'',x.cpf?'CPF '+x.cpf:'',x.telefone?formatarTel(x.telefone):''].filter(Boolean).join(' · '))+'</span>'+
+  (motivo?' <span class="chip" style="background:#fff4e0;color:#8a5a00">'+esc(motivo)+'</span>':'')+'</button>'; }
+function ligarOpcoesMx(box){ box.querySelectorAll('[data-mx]').forEach(b=>b.onclick=async()=>{ const l=await todosPacientes(); const o=l.find(x=>x.id===b.dataset.mx); if(o) compararMx(o); }); }
+let mxT=null;
+$('mx-busca').addEventListener('input',()=>{ clearTimeout(mxT); mxT=setTimeout(async()=>{ const q=normNome($('mx-busca').value); if(q.length<2){ $('mx-res').innerHTML=''; return; }
+  const l=(await todosPacientes()).filter(x=>x.id!==(mxAtual&&mxAtual.id)&&normNome(x.nome).includes(q)).slice(0,12);
+  $('mx-res').innerHTML=l.map(x=>opcaoMx(x)).join('')||'<div class="muted" style="padding:4px">Nenhum paciente encontrado.</div>'; ligarOpcoesMx($('mx-res')); },250); });
+async function compararMx(o){
+  mxOutro=o; $('mx-passo1').hidden=true; $('mx-passo2').hidden=false; $('mx-voltar').hidden=false; $('mx-juntar').hidden=false; $('mx-ok').checked=false; $('mx-juntar').disabled=true;
+  $('mx-cmp').innerHTML='<div class="muted">Contando registros…</div>';
+  const [ca,cb]=await Promise.all([contarDoPaciente(mxAtual.id),contarDoPaciente(o.id)]);
+  mxManter=(cb.at||0)>(ca.at||0)?o.id:mxAtual.id;   // por padrão fica o que tem mais atendimentos
+  const col=(x,c)=>'<label class="mx-col" data-col="'+esc(x.id)+'"><div class="t"><input type="radio" name="mx-fica" value="'+esc(x.id)+'"> '+esc(x.nome)+'</div><div class="fica"></div><dl>'+
+    [['Nascimento',x.data_nascimento?dataBRsimples(x.data_nascimento):''],['CPF',x.cpf],['CNS',x.cns],['Celular',x.telefone?formatarTel(x.telefone):''],['E-mail',x.email],['Mãe',x.nome_mae],
+     ['Atendimentos',c.at==null?'?':String(c.at)],['Consultas na agenda',c.ag==null?'–':String(c.ag)]].map(([k,v])=>'<dt>'+k+'</dt><dd>'+(v?esc(v):'<span class="muted">—</span>')+'</dd>').join('')+'</dl></label>';
+  $('mx-cmp').innerHTML=col(mxAtual,ca)+col(o,cb);
+  const marcar=()=>{ $('mx-cmp').querySelectorAll('.mx-col').forEach(c=>{ const on=c.dataset.col===mxManter; c.classList.toggle('on',on); c.querySelector('input').checked=on;
+    c.querySelector('.fica').textContent=on?'✓ FICA (recebe tudo)':'✕ SERÁ APAGADO (tudo passa para o outro)'; }); };
+  $('mx-cmp').querySelectorAll('input[name="mx-fica"]').forEach(r=>r.onchange=()=>{ mxManter=r.value; marcar(); }); marcar(); }
+$('mx-voltar').onclick=()=>abrirMesclar(mxAtual);
+$('mx-ok').onchange=()=>{ $('mx-juntar').disabled=!$('mx-ok').checked; };
+$('mx-juntar').onclick=async()=>{
+  if(!mxAtual||!mxOutro||!$('mx-ok').checked) return;
+  const manter=mxManter, remover=manter===mxAtual.id?mxOutro.id:mxAtual.id, nomeRem=(manter===mxAtual.id?mxOutro:mxAtual).nome;
+  const b=$('mx-juntar'); b.disabled=true; b.textContent='Juntando…';
+  const {data,error}=await sb.rpc('pep_mesclar_pacientes',{p_manter:manter,p_remover:remover});
+  b.textContent='Juntar cadastros';
+  if(error){ b.disabled=false; const faltaFn=error.code==='PGRST202'||/could not find the function|function .* does not exist/i.test(error.message||'');
+    toast(faltaFn?'Rode o mesclar_pacientes_schema.sql no Supabase':'Não juntei: '+error.message,true); return; }
+  const mov=data&&data.movidos?Object.values(data.movidos).reduce((a,n)=>a+n,0):0, cps=(data&&data.campos_completados)||[];
+  registrarAcesso('mesclar',manter,'juntou cadastro duplicado: '+String(nomeRem||'').slice(0,60));
+  closeM('m-mesclar'); toast('Cadastros juntados ✓ '+mov+' registro(s) movido(s)'+(cps.length?' · completados: '+cps.join(', '):''));
+  await todosPacientes(true); await carregarPacientes(); await abrirPacientePorId(manter,false); };
+
 // ---------- cadastrar o paciente de um pedido online (procura duplicados antes) ----------
 function abrirCadastroDaConsulta(a){
   abrirModalPaciente(null,a.id); $('np-nome').value=a.nome||''; $('np-tel').value=formatarTel(a.telefone||'');
@@ -3119,6 +3190,7 @@ async function renderFichaPaciente(c){
     '<div class="mt">'+[p.sexo,idade(p.data_nascimento),p.cpf?('CPF '+p.cpf):'',p.telefone||''].filter(Boolean).map(esc).join(' · ')+'</div></div>'+
     '<div class="sp"></div>';
   const bEdit=el('button','btn ghost','Editar'); bEdit.onclick=()=>abrirModalPaciente(p); head.appendChild(bEdit);
+  const bJunta=el('button','btn ghost','Juntar duplicado'); bJunta.title='Este paciente tem outro cadastro? Junte os dois em um só'; bJunta.onclick=()=>abrirMesclar(p); head.appendChild(bJunta);
   const bOri=el('button','btn ghost','Orientações'); bOri.title='Folha de orientação para o paciente levar'; bOri.onclick=abrirOrientacoes; head.appendChild(bOri);
   const bPront=el('button','btn ghost','Prontuário (PDF)'); bPront.onclick=async()=>{ const d=await docProntuario(); if(d) baixarPDF(d); }; head.appendChild(bPront);
   const bRecibo=el('button','btn ghost','Recibo / declaração'); bRecibo.onclick=abrirRecibo; head.appendChild(bRecibo);
@@ -4220,7 +4292,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-11-28.1 · controle de duplicados';
+const VERSAO='2026-11-30.1 · juntar cadastros';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);

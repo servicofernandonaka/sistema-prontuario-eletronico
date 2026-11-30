@@ -47,6 +47,12 @@ async function instalar(page,{db=criarDB(),log=[]}={}){
       if(b.acao==='horarios') return J(200,{ok:true,dias:{[dia(1)]:['08:00','08:30','09:00','09:30'],[dia(2)]:['14:00']}});
       return J(200,{ok:true}); }
     const m=/^\/rest\/v1\/(rpc\/)?([^/?]+)/.exec(url.pathname); if(!m) return J(404,{});
+    if(m[1]&&m[2]==='pep_mesclar_pacientes'){ const b=JSON.parse(req.postData()||'{}'); log.push({rpc:m[2],b});
+      const A=db.pep_pacientes.find(x=>x.id===b.p_manter), B=db.pep_pacientes.find(x=>x.id===b.p_remover);
+      if(!A||!B||A===B) return J(400,{code:'P0001',message:'Cadastro não encontrado (ou sem permissão).'});
+      const movidos={}; for(const t of Object.keys(db)) if(Array.isArray(db[t])&&t!=='pep_pacientes') db[t].forEach(r=>{ if(r&&r.paciente_id===B.id){ r.paciente_id=A.id; movidos[t]=(movidos[t]||0)+1; } });
+      const campos=[]; for(const k of Object.keys(B)) if(!['id','criado_em'].includes(k)&&(A[k]==null||A[k]==='')&&B[k]!=null&&B[k]!==''){ A[k]=B[k]; campos.push(k); }
+      db.pep_pacientes=db.pep_pacientes.filter(x=>x!==B); return J(200,{movidos,campos_completados:campos}); }
     if(m[1]) return J(200,[]);
     const tb=m[2]; db[tb]=db[tb]||[]; const p=[...url.searchParams];
     const body=req.postData()?JSON.parse(req.postData()):null;
