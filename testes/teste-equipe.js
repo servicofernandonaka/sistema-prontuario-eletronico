@@ -29,9 +29,18 @@ async function abrir(b,papel,extra){ const ctx=await b.newContext({serviceWorker
   await t.pg.click('#btn-agconsultas'); await t.pg.click('#ag-hoje'); await t.pg.waitForTimeout(700);
   ok(!(await t.pg.isVisible('[data-atend]')),'secretária: sem botão Atender na agenda');
   await t.pg.keyboard.press('Control+k'); await t.pg.fill('#cmdk-q','busca'); await t.pg.waitForTimeout(200);
-  ok(!(await t.pg.textContent('#cmdk-l')).includes('Busca ativa'),'secretária: Ctrl+K não oferece telas clínicas'); todosErros.push(...t.errs); await t.ctx.close();
+  ok(!(await t.pg.textContent('#cmdk-l')).includes('Busca ativa'),'secretária: Ctrl+K não oferece telas clínicas');
+  await t.pg.keyboard.press('Escape'); await t.pg.evaluate(()=>abrirTela('seguranca')); await t.pg.waitForTimeout(600);
+  const sgS=await t.pg.textContent('#main-content');
+  ok(sgS.includes('Bloqueio automático')&&!sgS.includes('Registro de acessos'),'secretária: só o bloqueio de tela, sem registro de acessos'); todosErros.push(...t.errs); await t.ctx.close();
   // 3) mestre
-  t=await abrir(b,'mestre',db=>{ db._contas=['medico@x.com','ana@x.com']; db.pep_equipe=[{user_id:USER.id,email:'medico@x.com',nome:'Dr. Teste',papel:'mestre',ativo:true}]; });
+  t=await abrir(b,'mestre',db=>{ db._contas=['medico@x.com','ana@x.com']; db.pep_equipe=[{user_id:USER.id,email:'medico@x.com',nome:'Dr. Teste',papel:'mestre',ativo:true},{user_id:'u-sec',email:'sec@x.com',nome:'Bia',papel:'secretaria',ativo:true}];
+    db.pep_acessos=[{em:'2026-12-01T10:00:00Z',acao:'login',profissional_id:'u-sec'},{em:'2026-12-01T11:00:00Z',acao:'login',profissional_id:USER.id}]; });
+  await t.pg.evaluate(()=>abrirTela('seguranca')); await t.pg.waitForTimeout(900);
+  const sgM=await t.pg.textContent('#sg-lista');
+  ok(sgM.includes('Quem')&&sgM.includes('Bia (secretária)')&&sgM.includes('Dr. Teste'),'mestre: registro de toda a equipe com a coluna Quem');
+  await t.pg.selectOption('#sg-quem','u-sec'); await t.pg.waitForTimeout(700);
+  ok(!(await t.pg.textContent('#sg-lista')).includes('Dr. Teste'),'mestre: filtra por pessoa');
   ok(await visivel(t.pg,'#btn-equipe'),'mestre: vê "Equipe e papéis"');
   await t.pg.evaluate(()=>abrirTela('equipe')); await t.pg.waitForTimeout(700);
   ok((await t.pg.textContent('#eq-corpo')).includes('(você)'),'mestre: lista a equipe');
@@ -46,7 +55,19 @@ async function abrir(b,papel,extra){ const ctx=await b.newContext({serviceWorker
   await t.pg.selectOption('[data-eqp="ana@x.com"]','profissional'); await t.pg.waitForTimeout(700);
   ok(t.db.pep_equipe.find(x=>x.email==='ana@x.com').papel==='profissional','troca o papel');
   await t.pg.evaluate(()=>abrirPacientePorId('p1',false)); await t.pg.waitForTimeout(800);
-  ok((await t.pg.textContent('#main-content')).includes('Juntar duplicado'),'mestre: pode juntar cadastros'); todosErros.push(...t.errs); await t.ctx.close();
+  ok((await t.pg.textContent('#main-content')).includes('Juntar duplicado'),'mestre: pode juntar cadastros');
+  // apagar cadastro: bloqueado com atendimento; apaga cadastro de teste com a agenda dele
+  t.db.pep_atendimentos=[{id:'at1',paciente_id:'p1',profissional_id:USER.id}];
+  t.db.pep_pacientes.push({id:'pt',nome:'Paciente Teste'}); t.db.pep_agenda.push({id:'agt',paciente_id:'pt',data:'2026-12-20',hora:'10:00',status:'marcada'});
+  await t.pg.evaluate(()=>{ window._al=[]; window.alert=m=>window._al.push(m); window.prompt=()=>'APAGAR'; });
+  await t.pg.click('button:has-text("Apagar cadastro")'); await t.pg.waitForTimeout(700);
+  ok((await t.pg.evaluate(()=>window._al.join('|'))).includes('atendimento')&&t.db.pep_pacientes.some(x=>x.id==='p1'),'com atendimento: não apaga e explica o motivo');
+  await t.pg.evaluate(()=>abrirPacientePorId('pt',false)); await t.pg.waitForTimeout(700);
+  await t.pg.evaluate(()=>{ window.prompt=()=>'não'; }); await t.pg.click('button:has-text("Apagar cadastro")'); await t.pg.waitForTimeout(600);
+  ok(t.db.pep_pacientes.some(x=>x.id==='pt'),'sem digitar APAGAR, nada é apagado');
+  await t.pg.evaluate(()=>{ window.prompt=()=>'apagar'; }); await t.pg.click('button:has-text("Apagar cadastro")'); await t.pg.waitForTimeout(1200);
+  ok(!t.db.pep_pacientes.some(x=>x.id==='pt')&&!t.db.pep_agenda.some(x=>x.id==='agt'),'cadastro de teste apagado junto com as consultas dele');
+  ok(!(await t.pg.textContent('#pac-list')).includes('Paciente Teste'),'some da lista'); todosErros.push(...t.errs); await t.ctx.close();
   // 4) profissional não junta cadastros nem vê a Equipe
   t=await abrir(b,'profissional',db=>{ db.pep_profissional.push({user_id:'colega',nome:'Dra. Colega',crm:'999',uf_crm:'SP'});
     db.pep_atendimentos=[{id:'at-colega',paciente_id:'p1',profissional_id:'colega',data_atendimento:'2026-11-20',tipo_atendimento:'agendada',subjetivo:'Queixa registrada pela colega'},
@@ -59,7 +80,7 @@ async function abrir(b,papel,extra){ const ctx=await b.newContext({serviceWorker
   await t.pg.evaluate(()=>{ atendAtual={id:'at-meu'}; renderMain(); }); await t.pg.waitForTimeout(900);
   ok((await t.pg.textContent('#main-content')).includes('Editar atendimento'),'meu atendimento: pode editar');
   await t.pg.evaluate(()=>{ atendAtual=null; abrirPacientePorId('p1',false); }); await t.pg.waitForTimeout(800);
-  ok(!(await visivel(t.pg,'#btn-equipe'))&&!(await t.pg.textContent('#main-content')).includes('Juntar duplicado')&&(await t.pg.textContent('#main-content')).includes('Novo atendimento'),'profissional: ficha clínica, sem Equipe nem Juntar');
+  ok(!(await visivel(t.pg,'#btn-equipe'))&&!(await t.pg.textContent('#main-content')).includes('Juntar duplicado')&&!(await t.pg.textContent('#main-content')).includes('Apagar cadastro')&&(await t.pg.textContent('#main-content')).includes('Novo atendimento'),'profissional: ficha clínica, sem Equipe nem Juntar');
   todosErros.push(...t.errs); await t.ctx.close();
   // 5) conta não liberada
   t=await abrir(b,null);

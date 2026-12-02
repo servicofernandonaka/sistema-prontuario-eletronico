@@ -2427,6 +2427,27 @@ $('mx-juntar').onclick=async()=>{
   closeM('m-mesclar'); toast('Cadastros juntados ✓ '+mov+' registro(s) movido(s)'+(cps.length?' · completados: '+cps.join(', '):''));
   await todosPacientes(true); await carregarPacientes(); await abrirPacientePorId(manter,false); };
 
+// ---------- apagar cadastro (só mestre; só sem atendimentos — prontuário de quem foi atendido é guardado por lei) ----------
+async function apagarCadastro(p){
+  if(!ehMestre()||!p) return;
+  const cnt=t=>sb.from(t).select('id',{count:'exact',head:true}).eq('paciente_id',p.id).then(r=>r.error?0:(r.count||0),()=>0);
+  const nAt=await cnt('pep_atendimentos');
+  if(nAt>0){ alert(p.nome+' tem '+nAt+' atendimento(s) registrado(s).\n\nO prontuário de quem foi atendido precisa ser guardado (no mínimo 20 anos), por isso este cadastro não pode ser apagado.\n\nSe for um cadastro duplicado, use "Juntar duplicado".'); return; }
+  const tabs=[['pep_agenda','consulta(s) na agenda'],['pep_alergias','alergia(s)'],['pep_problemas','problema(s)'],['pep_vacinas','vacina(s)'],['pep_anexos','anexo(s)'],['pep_resultados','resultado(s) de exame'],['pep_rastreamentos','rastreamento(s)'],['pep_escalas','escala(s)']];
+  const nums=await Promise.all(tabs.map(([t])=>cnt(t)));
+  const junto=tabs.map(([t,r],i)=>nums[i]?nums[i]+' '+r:'').filter(Boolean);
+  const txt='Apagar DEFINITIVAMENTE o cadastro de '+p.nome+'?\n\n'+(junto.length?'Também serão apagados: '+junto.join(', ')+', e o acesso ao portal.\n\n':'')+'Esta ação não pode ser desfeita. Para confirmar, digite APAGAR:';
+  if(String(prompt(txt)||'').trim().toUpperCase()!=='APAGAR'){ toast('Nada foi apagado'); return; }
+  // guarda as consultas antes (ao apagar o paciente elas ficariam sem nome) e apaga os dados ligados
+  const {data:ag}=await sb.from('pep_agenda').select('id').eq('paciente_id',p.id);
+  for(const [t] of tabs.slice(1)) await sb.from(t).delete().eq('paciente_id',p.id).then(()=>{},()=>{});
+  const {data:del,error}=await sb.from('pep_pacientes').delete().eq('id',p.id).select('id');
+  if(error||!del||!del.length){ toast('Não consegui apagar: '+(error?error.message:'sem permissão (só o mestre apaga)'),true); return; }
+  if(ag&&ag.length) await sb.from('pep_agenda').delete().in('id',ag.map(x=>x.id)).then(()=>{},()=>{});
+  registrarAcesso('apagou cadastro',null,String(p.nome||'').slice(0,80));
+  toast('Cadastro apagado ✓'); pacienteSel=null; atendAtual=null; tela=null;
+  await todosPacientes(true); await carregarPacientes(); renderSideList(); renderMain(); }
+
 // ---------- cadastrar o paciente de um pedido online (procura duplicados antes) ----------
 const fmtCPF=c=>{ c=soDigitos(c); return c.length===11?c.slice(0,3)+'.'+c.slice(3,6)+'.'+c.slice(6,9)+'-'+c.slice(9):c; };
 function abrirCadastroDaConsulta(a){
@@ -3332,7 +3353,8 @@ async function renderFichaPaciente(c){
     '<div class="mt">'+[p.sexo,idade(p.data_nascimento),p.cpf?('CPF '+p.cpf):'',p.telefone||''].filter(Boolean).map(esc).join(' · ')+'</div></div>'+
     '<div class="sp"></div>';
   const bEdit=el('button','btn ghost','Editar'); bEdit.onclick=()=>abrirModalPaciente(p); head.appendChild(bEdit);
-  if(ehMestre()){ const bJunta=el('button','btn ghost','Juntar duplicado'); bJunta.title='Este paciente tem outro cadastro? Junte os dois em um só'; bJunta.onclick=()=>abrirMesclar(p); head.appendChild(bJunta); }
+  if(ehMestre()){ const bJunta=el('button','btn ghost','Juntar duplicado'); bJunta.title='Este paciente tem outro cadastro? Junte os dois em um só'; bJunta.onclick=()=>abrirMesclar(p); head.appendChild(bJunta);
+    const bDel=el('button','btn ghost','Apagar cadastro'); bDel.style.color='#c62828'; bDel.title='Apagar um cadastro de teste ou feito por engano (só sem atendimentos)'; bDel.onclick=()=>apagarCadastro(p); head.appendChild(bDel); }
   const bOri=el('button','btn ghost','Orientações'); bOri.title='Folha de orientação para o paciente levar'; bOri.onclick=abrirOrientacoes; head.appendChild(bOri);
   const bPront=el('button','btn ghost','Prontuário (PDF)'); bPront.onclick=async()=>{ const d=await docProntuario(); if(d) baixarPDF(d); }; head.appendChild(bPront);
   const bRecibo=el('button','btn ghost','Recibo / declaração'); bRecibo.onclick=abrirRecibo; head.appendChild(bRecibo);
@@ -4436,7 +4458,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-02.1 · equipe e papéis';
+const VERSAO='2026-12-02.3 · apagar cadastro';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
@@ -6256,7 +6278,8 @@ if($('lock-ok')){
   };
 }
 
-const ACAO_ROT={login:'Entrou no sistema',prontuario:'Abriu prontuário',backup:'Exportou backup',documento:'Gerou documento'};
+const ACAO_ROT={login:'Entrou no sistema',prontuario:'Abriu prontuário',backup:'Exportou backup',documento:'Gerou documento',
+  mesclar:'Juntou cadastros',equipe:'Alterou a equipe',portal:'Portal do paciente',cadastro:'Cadastro de paciente','apagou cadastro':'Apagou cadastro'};
 async function renderSeguranca(c){
   const m=BLOQ_MIN();
   c.innerHTML='<div class="phead"><div><div class="nm">Segurança e acessos</div><div class="mt">Bloqueio de tela e trilha de auditoria (LGPD)</div></div></div>'+
@@ -6267,30 +6290,39 @@ async function renderSeguranca(c){
     [['0','Desligado'],['5','5 minutos'],['10','10 minutos'],['15','15 minutos'],['30','30 minutos']].map(o=>'<option value="'+o[0]+'"'+(String(m)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+
     '</select> <button class="btn ghost sm" id="sg-testar" type="button" style="margin-left:8px">Bloquear agora</button>'+
     '<div class="muted" style="margin-top:8px;font-size:12px">A escolha vale só neste aparelho.</div></div>'+
-    '<div class="bk-box"><h3>Registro de acessos</h3>'+
+    (papelAtual==='secretaria'?'':'<div class="bk-box"><h3>Registro de acessos'+(papelAtual==='mestre'?' <span class="muted" style="font-size:12px;font-weight:500">· de toda a equipe</span>':'')+'</h3>'+
     (segurancaOK?'<div class="muted" style="margin-bottom:10px;line-height:1.5">Quem abriu cada prontuário, quando entrou e quando exportou backup. Não pode ser editado nem apagado pelo sistema.</div>'+
        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn ghost sm" id="sg-atual" type="button">Atualizar</button><button class="btn ghost sm" id="sg-csv" type="button">Exportar (CSV)</button></div>'+
        '<div id="sg-lista" class="muted">Carregando…</div>'
      :'<div class="avso outro">Para guardar a trilha de acessos, rode o seguranca_schema.sql no Supabase. O bloqueio de tela acima já funciona sem isso.</div>')+
-    '</div>';
+    '</div>');
   $('sg-bloq').onchange=()=>{ try{ localStorage.setItem('pep_bloqueio_min',$('sg-bloq').value); }catch(e){} resetarBloqueio(); toast('Preferência de bloqueio salva'); };
   $('sg-testar').onclick=()=>bloquear();
-  if(!segurancaOK) return;
-  let linhas=[];
+  if(!segurancaOK||papelAtual==='secretaria') return;
+  let linhas=[], quem={}, filtroQuem='';
+  // mestre: nomes da equipe para a coluna "Quem" e o filtro por pessoa
+  if(papelAtual==='mestre'){ try{ const {data:eq}=await sb.from('pep_equipe').select('user_id,nome,email,papel'); (eq||[]).forEach(m=>{ quem[m.user_id]=(m.nome||m.email)+(m.papel==='secretaria'?' (secretária)':''); });
+    const bar=document.querySelector('#sg-atual').parentNode; const sel=document.createElement('select'); sel.className='f'; sel.id='sg-quem'; sel.style.width='auto';
+    sel.innerHTML='<option value="">Toda a equipe</option>'+Object.keys(quem).map(k=>'<option value="'+esc(k)+'">'+esc(quem[k])+'</option>').join(''); bar.insertBefore(sel,bar.firstChild);
+    sel.onchange=()=>{ filtroQuem=sel.value; carregar(); }; }catch(e){} }
+  const nomeQuem=id=>quem[id]||(id===usuarioAtual?'você':'—');
   const carregar=async()=>{
     const el2=$('sg-lista'); if(el2) el2.textContent='Carregando…';
-    const {data,error}=await sb.from('pep_acessos').select('em,acao,detalhe,paciente_id,pep_pacientes(nome)').order('em',{ascending:false}).limit(200);
+    let q=sb.from('pep_acessos').select('em,acao,detalhe,paciente_id,profissional_id,pep_pacientes(nome)').order('em',{ascending:false}).limit(300);
+    if(filtroQuem) q=q.eq('profissional_id',filtroQuem);
+    const {data,error}=await q;
     if(!$('sg-lista')) return;
     if(error){ $('sg-lista').innerHTML='Não consegui carregar: '+esc(error.message); return; }
     linhas=data||[];
     if(!linhas.length){ $('sg-lista').textContent='Nenhum acesso registrado ainda.'; return; }
-    $('sg-lista').innerHTML='<table><thead><tr><th>Quando</th><th>Ação</th><th>Paciente</th></tr></thead><tbody>'+
-      linhas.map(x=>'<tr><td style="white-space:nowrap">'+esc(dataHoraBR(x.em))+'</td><td>'+esc(ACAO_ROT[x.acao]||x.acao)+
+    const comQuem=papelAtual==='mestre';
+    $('sg-lista').innerHTML='<table><thead><tr><th>Quando</th>'+(comQuem?'<th>Quem</th>':'')+'<th>Ação</th><th>Paciente</th></tr></thead><tbody>'+
+      linhas.map(x=>'<tr><td style="white-space:nowrap">'+esc(dataHoraBR(x.em))+'</td>'+(comQuem?'<td>'+esc(nomeQuem(x.profissional_id))+'</td>':'')+'<td>'+esc(ACAO_ROT[x.acao]||x.acao)+
         (x.detalhe?' <span class="muted">('+esc(x.detalhe)+')</span>':'')+'</td><td>'+esc((x.pep_pacientes&&x.pep_pacientes.nome)||(x.paciente_id?'(paciente removido)':'—'))+'</td></tr>').join('')+'</tbody></table>';
   };
   $('sg-atual').onclick=carregar;
   $('sg-csv').onclick=()=>{ if(!linhas.length){ toast('Nada para exportar',true); return; }
-    baixarTexto(paraCSV([['Quando','Ação','Paciente','Detalhe'],...linhas.map(x=>[dataHoraBR(x.em),ACAO_ROT[x.acao]||x.acao,(x.pep_pacientes&&x.pep_pacientes.nome)||'',x.detalhe||''])]),
+    baixarTexto(paraCSV([['Quando','Quem','Ação','Paciente','Detalhe'],...linhas.map(x=>[dataHoraBR(x.em),nomeQuem(x.profissional_id),ACAO_ROT[x.acao]||x.acao,(x.pep_pacientes&&x.pep_pacientes.nome)||'',x.detalhe||''])]),
       'acessos-'+hojeISO()+'.csv','text/csv'); };
   carregar();
 }
