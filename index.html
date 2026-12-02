@@ -486,6 +486,16 @@
   .eq-papel.mestre{background:#efe9ff;color:#6a4bd8}.eq-papel.profissional{background:#e6f1fb;color:#0a6fbd}.eq-papel.secretaria{background:#e6f7ef;color:#17995c}
   .sec-dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;font-size:14px}
   .sec-dados dt{font-size:12px;color:var(--muted);font-weight:600}.sec-dados dd{margin:0 0 4px}
+  .rc-filtros{display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-bottom:10px}
+  .rc-filtros .field{margin:0}.rc-filtros input,.rc-filtros select{width:auto}
+  .rc-acoes{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0 10px;align-items:center}
+  .rc-tab{width:100%;border-collapse:collapse;font-size:13.5px}
+  .rc-tab th{text-align:left;font-size:12px;color:var(--muted);font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line)}
+  .rc-tab td{padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:middle}
+  .rc-tab tr.canc td{opacity:.5;text-decoration:line-through}.rc-tab tr.canc td:last-child,.rc-tab tr.canc td:first-child{text-decoration:none;opacity:1}
+  .rc-tab td.v{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .rc-tot{font-weight:700;font-size:14px}
+  @media (max-width:760px){ .rc-tab .so-largo{display:none} }
   .pt-st{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px}
   .pt-acs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
   .pt-log{margin-top:10px;max-height:260px;overflow:auto;border-top:1px solid var(--line)}
@@ -1005,6 +1015,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <button class="btn primary block" id="btn-novo-pac">+ Novo paciente</button>
     <button class="btn ghost block" id="btn-agconsultas">Agenda de consultas</button>
     <button class="btn ghost block" id="btn-pedidos">Pedidos e lembretes <span class="ped-n" id="ped-n" hidden></span></button>
+    <button class="btn ghost block" id="btn-recibos">Recibos</button>
     <button class="btn ghost block" id="btn-agonline">Agendamento online</button>
     <button class="btn ghost block so-clinico" id="btn-painel">Painel da unidade</button>
     <div style="display:flex;gap:6px" class="so-clinico"><button class="btn ghost block" id="btn-agenda" style="flex:1">Retornos</button><button class="btn ghost block" id="btn-busca" style="flex:1">Busca ativa</button></div>
@@ -1195,6 +1206,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <div class="field"><label>Tipo de documento</label><select id="rb-tipo" class="f">
       <option value="recibo">Recibo de honorários</option>
       <option value="comparecimento">Declaração de comparecimento</option></select></div>
+    <div class="field" id="rb-prof-campo" hidden><label>Em nome de</label><select id="rb-prof" class="f"></select></div>
     <div id="rb-campos-recibo">
       <div class="grid">
         <div class="field"><label>Valor (R$)</label><input id="rb-valor" class="f" inputmode="decimal" placeholder="Ex.: 250,00"></div>
@@ -1444,6 +1456,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
       <div class="field"><label>UF do CRM</label><input id="pf-uf" class="f" placeholder="SP" maxlength="2"></div>
       <div class="field"><label>Especialidade</label><input id="pf-esp" class="f" placeholder="Clínica Médica"></div>
       <div class="field"><label>RQE (se houver)</label><input id="pf-rqe" class="f" placeholder="00000"></div>
+      <div class="field"><label>CPF (sai nos recibos)</label><input id="pf-cpf" class="f" inputmode="numeric" maxlength="14" placeholder="000.000.000-00"></div>
     </div>
     <div class="sec-title" style="margin-top:6px;display:flex;align-items:center;justify-content:space-between">
       <span>Unidades onde você atende</span><button class="btn ghost sm" id="pf-addunid">+ Adicionar unidade</button></div>
@@ -2723,6 +2736,7 @@ async function renderFichaSecretaria(c,p){
   const head=el('div','phead');
   head.innerHTML='<div class="avatar">'+esc(ini)+'</div><div><div class="nm">'+esc(p.nome)+'</div><div class="mt">'+[p.sexo,p.data_nascimento?idade(p.data_nascimento):''].filter(Boolean).map(esc).join(' · ')+'</div></div><div class="sp"></div>';
   const bEdit=el('button','btn ghost','Editar cadastro'); bEdit.onclick=()=>abrirModalPaciente(p); head.appendChild(bEdit);
+  const bRec=el('button','btn ghost','Recibo / declaração'); bRec.onclick=abrirRecibo; head.appendChild(bRec);
   const bMarcar=el('button','btn primary','+ Marcar consulta'); bMarcar.onclick=()=>{ abrirNovaConsulta(); agConsultaPac={id:p.id,nome:p.nome}; $('ag-selecionado').innerHTML='Selecionado: <b>'+esc(p.nome)+'</b>'; }; head.appendChild(bMarcar);
   c.appendChild(head);
   const campos=[['Nascimento',p.data_nascimento?dataBRsimples(p.data_nascimento):''],['CPF',p.cpf],['CNS',p.cns],['Celular',p.telefone?formatarTel(p.telefone):''],['E-mail',p.email],['Nome da mãe',p.nome_mae],['Endereço',p.endereco]];
@@ -2777,6 +2791,117 @@ async function renderEquipe(c){
     if(await salvar(em,$('eq-papel').value,true,$('eq-nome').value.trim())){ toast('Incluído na equipe ✓'); renderMain(); } };
 }
 
+// ---------- tela Recibos: 2ª via, cancelar, imprimir vários, Carnê-Leão, informe anual ----------
+let rcFiltro=null, rcLista=[];
+const MESES_CAP=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+async function renderRecibos(c){
+  c.innerHTML='<div class="phead"><div><div class="nm">Recibos</div><div class="mt">Recibos emitidos, 2ª via, relatório para o Carnê-Leão e informe anual do paciente</div></div></div><div id="rc-corpo"><div class="muted">Carregando…</div></div>';
+  const box=$('rc-corpo');
+  if(!(await verificarRecibos())){ box.innerHTML='<div class="empty">Para guardar os recibos, rode o <b>recibos_schema.sql</b> no Supabase.</div>'; return; }
+  const hj=hojeISO(), todos=papelAtual==='mestre'||papelAtual==='secretaria';
+  if(!rcFiltro) rcFiltro={de:hj.slice(0,8)+'01',ate:hj,prof:todos?'':usuarioAtual,busca:'',canc:false};
+  box.innerHTML='<div class="card"><div class="cb">'+
+    '<div class="rc-filtros">'+
+      '<div class="field"><label>De</label><input type="date" class="f" id="rc-de" value="'+esc(rcFiltro.de)+'"></div>'+
+      '<div class="field"><label>Até</label><input type="date" class="f" id="rc-ate" value="'+esc(rcFiltro.ate)+'"></div>'+
+      '<div class="field"><label>Atalhos</label><select class="f" id="rc-per"><option value="">—</option><option value="mes">Este mês</option><option value="mesant">Mês passado</option><option value="ano">Este ano</option><option value="anoant">Ano passado</option></select></div>'+
+      (todos?'<div class="field"><label>Profissional</label><select class="f" id="rc-prof"><option value="">Todos</option>'+profsEquipe.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+'</option>').join('')+'</select></div>':'')+
+      '<div class="field"><label>Paciente</label><input class="f" id="rc-busca" placeholder="Nome ou CPF" value="'+esc(rcFiltro.busca)+'"></div>'+
+      '<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:8px"><input type="checkbox" id="rc-canc"'+(rcFiltro.canc?' checked':'')+'> mostrar cancelados</label>'+
+    '</div>'+
+    '<div class="rc-acoes"><button class="btn ghost sm" id="rc-imp">Imprimir selecionados</button><button class="btn ghost sm" id="rc-pdf">PDF dos selecionados</button>'+
+      '<button class="btn ghost sm" id="rc-csv">Planilha (CSV)</button><button class="btn ghost sm" id="rc-carne">Relatório mensal (Carnê-Leão)</button>'+
+      '<button class="btn ghost sm" id="rc-informe">Informe anual do paciente</button><span class="sp" style="flex:1"></span><span class="rc-tot" id="rc-tot"></span></div>'+
+    '<div id="rc-tab"><div class="muted">Carregando…</div></div></div></div>';
+  if(todos) $('rc-prof').value=rcFiltro.prof||'';
+  const recarregar=()=>{ rcFiltro.de=$('rc-de').value||rcFiltro.de; rcFiltro.ate=$('rc-ate').value||rcFiltro.ate; if(todos) rcFiltro.prof=$('rc-prof').value; rcFiltro.canc=$('rc-canc').checked; carregarRecibos(); };
+  ['rc-de','rc-ate','rc-canc'].forEach(i=>$(i).onchange=recarregar); if(todos) $('rc-prof').onchange=recarregar;
+  $('rc-per').onchange=()=>{ const v=$('rc-per').value, d=new Date(), y=d.getFullYear(), m=d.getMonth(); const iso=x=>isoLocal(x);
+    if(v==='mes'){ $('rc-de').value=iso(new Date(y,m,1)); $('rc-ate').value=hj; }
+    if(v==='mesant'){ $('rc-de').value=iso(new Date(y,m-1,1)); $('rc-ate').value=iso(new Date(y,m,0)); }
+    if(v==='ano'){ $('rc-de').value=y+'-01-01'; $('rc-ate').value=hj; }
+    if(v==='anoant'){ $('rc-de').value=(y-1)+'-01-01'; $('rc-ate').value=(y-1)+'-12-31'; }
+    $('rc-per').value=''; recarregar(); };
+  let tB=null; $('rc-busca').oninput=()=>{ clearTimeout(tB); tB=setTimeout(()=>{ rcFiltro.busca=$('rc-busca').value; desenharRecibos(); },200); };
+  const selecionados=()=>[...document.querySelectorAll('[data-rcs]:checked')].map(x=>rcLista.find(r=>r.id===x.dataset.rcs)).filter(Boolean);
+  const docsSel=()=>{ const l=selecionados(); if(!l.length){ toast('Marque os recibos (caixinhas à esquerda)',true); return null; } return l.map(docReciboDeRegistro).filter(Boolean); };
+  $('rc-imp').onclick=()=>{ const d=docsSel(); if(d) imprimirDoc(d); };
+  $('rc-pdf').onclick=()=>{ const d=docsSel(); if(d) baixarPDF(d); };
+  $('rc-csv').onclick=()=>{ const l=visiveis(); if(!l.length){ toast('Nada para exportar',true); return; }
+    baixarTexto(paraCSV([['Data','Nº','Profissional','CPF do profissional','Paciente','CPF do paciente','Pagador','CPF do pagador','Valor','Forma de pagamento','Situação','Motivo do cancelamento'],
+      ...l.map(r=>[dataBRsimples(r.data),r.numero,r.prof_nome,fmtCPF(r.prof_cpf),r.paciente_nome,r.paciente_cpf?fmtCPF(r.paciente_cpf):'',r.pagador_nome||'',r.pagador_cpf?fmtCPF(r.pagador_cpf):'',
+        Number(r.valor).toFixed(2).replace('.',','),r.forma_pagamento||'',r.cancelado?'cancelado':'emitido',r.motivo_cancelamento||''])]),'recibos-'+rcFiltro.de+'-a-'+rcFiltro.ate+'.csv','text/csv'); };
+  $('rc-carne').onclick=()=>{ const l=visiveis().filter(r=>!r.cancelado); if(!l.length){ toast('Nenhum recibo válido no período',true); return; }
+    const porProf={}; l.forEach(r=>{ (porProf[r.profissional_id]=porProf[r.profissional_id]||[]).push(r); });
+    imprimirDoc(Object.values(porProf).map(rs=>docCarneLeao(rs,rcFiltro.de,rcFiltro.ate))); };
+  $('rc-informe').onclick=()=>gerarInformeAnual();
+  carregarRecibos();
+}
+function visiveis(){ const b=normNome(rcFiltro.busca), bd=soDigitos(rcFiltro.busca);
+  return rcLista.filter(r=>(rcFiltro.canc||!r.cancelado)&&(!b&&!bd||(b&&normNome(r.paciente_nome+' '+(r.pagador_nome||'')).includes(b))||(bd.length>=3&&(String(r.paciente_cpf||'')+String(r.pagador_cpf||'')).includes(bd)))); }
+async function carregarRecibos(){
+  const box=$('rc-tab'); if(!box) return; box.innerHTML='<div class="muted">Carregando…</div>';
+  let q=sb.from('pep_recibos').select('*').gte('data',rcFiltro.de).lte('data',rcFiltro.ate).order('data',{ascending:false}).order('numero',{ascending:false}).limit(2000);
+  if(rcFiltro.prof) q=q.eq('profissional_id',rcFiltro.prof);
+  const {data,error}=await q; if(!document.body.contains(box)) return;
+  if(error){ box.innerHTML='<div class="empty">Não consegui carregar: '+esc(error.message)+'</div>'; return; }
+  rcLista=data||[]; desenharRecibos(); }
+function desenharRecibos(){
+  const box=$('rc-tab'); if(!box) return; const l=visiveis(), validos=l.filter(r=>!r.cancelado);
+  $('rc-tot').textContent=validos.length+' recibo(s) · '+moedaBR(validos.reduce((a,r)=>a+Number(r.valor),0));
+  const multi=new Set(rcLista.map(r=>r.profissional_id)).size>1||papelAtual!=='profissional';
+  if(!l.length){ box.innerHTML='<div class="empty">Nenhum recibo neste período.'+(papelAtual==='secretaria'||ehClinico()?' Emita pela ficha do paciente → "Recibo / declaração".':'')+'</div>'; return; }
+  box.innerHTML='<div style="overflow-x:auto"><table class="rc-tab"><thead><tr><th><input type="checkbox" id="rc-todos" title="Marcar todos"></th><th>Nº</th><th>Data</th><th>Paciente</th>'+(multi?'<th class="so-largo">Profissional</th>':'')+
+    '<th class="so-largo">Pagamento</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>'+
+    l.map(r=>'<tr class="'+(r.cancelado?'canc':'')+'"><td><input type="checkbox" data-rcs="'+esc(r.id)+'"></td><td>'+String(r.numero).padStart(4,'0')+'</td><td>'+esc(dataBRsimples(r.data))+'</td>'+
+      '<td>'+esc(r.paciente_nome)+(r.pagador_nome?'<div class="muted" style="font-size:12px">pago por '+esc(r.pagador_nome)+'</div>':'')+(r.cancelado?'<div style="font-size:12px;color:#c62828">cancelado: '+esc(r.motivo_cancelamento||'')+'</div>':'')+'</td>'+
+      (multi?'<td class="so-largo">'+esc(r.prof_nome)+'</td>':'')+'<td class="so-largo">'+esc(r.forma_pagamento||'')+'</td><td class="v">'+esc(moedaBR(r.valor))+'</td>'+
+      '<td style="white-space:nowrap"><button class="btn ghost sm" data-rc2="'+esc(r.id)+'">2ª via</button>'+(r.cancelado?'':' <button class="btn ghost sm" data-rcx="'+esc(r.id)+'" style="color:#c62828">Cancelar</button>')+'</td></tr>').join('')+
+    '</tbody></table></div>';
+  $('rc-todos').onchange=()=>box.querySelectorAll('[data-rcs]').forEach(x=>x.checked=$('rc-todos').checked);
+  box.querySelectorAll('[data-rc2]').forEach(b=>b.onclick=()=>{ const r=rcLista.find(x=>x.id===b.dataset.rc2); const d=r&&docReciboDeRegistro(r); if(d) imprimirDoc(d); });
+  box.querySelectorAll('[data-rcx]').forEach(b=>b.onclick=async()=>{ const r=rcLista.find(x=>x.id===b.dataset.rcx); if(!r) return;
+    const mot=prompt('Cancelar o recibo nº '+String(r.numero).padStart(4,'0')+' de '+r.paciente_nome+' ('+moedaBR(r.valor)+')?\n\nO recibo continua registrado como cancelado. Informe o motivo:','');
+    if(mot===null) return; if(!mot.trim()){ toast('Informe o motivo do cancelamento',true); return; }
+    const {error}=await sb.from('pep_recibos').update({cancelado:true,motivo_cancelamento:mot.trim()}).eq('id',r.id);
+    if(error){ toast('Não consegui cancelar: '+error.message,true); return; }
+    registrarAcesso('recibo',r.paciente_id,'cancelou o recibo nº '+r.numero+' · '+r.prof_nome+' · '+mot.trim().slice(0,60)); toast('Recibo cancelado'); carregarRecibos(); });
+}
+function docCarneLeao(rs,de,ate){
+  const r0=rs[0], porMes={}; rs.slice().sort((a,b)=>a.data<b.data?-1:a.data>b.data?1:a.numero-b.numero).forEach(r=>{ (porMes[r.data.slice(0,7)]=porMes[r.data.slice(0,7)]||[]).push(r); });
+  const total=rs.reduce((a,r)=>a+Number(r.valor),0);
+  const secoes=Object.keys(porMes).sort().map(k=>{ const l=porMes[k], t=l.reduce((a,r)=>a+Number(r.valor),0);
+    return {t:MESES_CAP[+k.slice(5,7)-1]+' de '+k.slice(0,4)+' · '+l.length+' recibo(s) · total '+moedaBR(t),
+      txt:l.map(r=>dataBRsimples(r.data)+' · nº '+String(r.numero).padStart(4,'0')+' · '+(r.pagador_nome||r.paciente_nome)+' · CPF '+(fmtCPF(r.pagador_nome?r.pagador_cpf:r.paciente_cpf)||'não informado')+
+        (r.pagador_nome?' · beneficiário: '+r.paciente_nome+(r.paciente_cpf?' (CPF '+fmtCPF(r.paciente_cpf)+')':''):'')+' · '+moedaBR(r.valor)).join('\n')}; });
+  secoes.push({t:'Total do período',txt:rs.length+' recibo(s) · '+moedaBR(total)});
+  return montarDoc('Relatório de recibos — '+dataBRsimples(de)+' a '+dataBRsimples(ate),[],[],null,null,{secoes,semNumero:true,un:null,
+    profOverride:{nome:r0.prof_nome,crm:r0.prof_crm,uf_crm:r0.prof_uf_crm,especialidade:r0.prof_especialidade},pacOverride:{},pac:[['Profissional',r0.prof_nome,2],['CPF',fmtCPF(r0.prof_cpf),1]],
+    local:dataExtenso(hojeISO())+'.',carimbo:[r0.prof_nome,crmTexto({crm:r0.prof_crm,uf_crm:r0.prof_uf_crm}),'CPF '+fmtCPF(r0.prof_cpf)].filter(Boolean)}); }
+// informe anual: um documento por profissional, com a soma do ano do paciente (para a declaração dele)
+async function gerarInformeAnual(){
+  const l=visiveis().filter(r=>!r.cancelado), pacs=[...new Set(l.map(r=>r.paciente_id||r.paciente_nome))];
+  const sel=[...document.querySelectorAll('[data-rcs]:checked')].map(x=>rcLista.find(r=>r.id===x.dataset.rcs)).filter(Boolean);
+  const alvo=sel.length?sel[0]:(pacs.length===1?l[0]:null);
+  if(!alvo){ toast('Filtre por um paciente (campo Paciente) ou marque um recibo dele',true); return; }
+  const anoSug=String(new Date().getMonth()<3?new Date().getFullYear()-1:new Date().getFullYear());
+  const ano=String(prompt('Informe de pagamentos de '+alvo.paciente_nome+'. Ano-calendário:',anoSug)||'').trim(); if(!/^\d{4}$/.test(ano)) return;
+  let q=sb.from('pep_recibos').select('*').gte('data',ano+'-01-01').lte('data',ano+'-12-31').eq('cancelado',false).order('data');
+  q=alvo.paciente_id?q.eq('paciente_id',alvo.paciente_id):q.eq('paciente_nome',alvo.paciente_nome);
+  if(papelAtual==='profissional') q=q.eq('profissional_id',usuarioAtual);
+  const {data,error}=await q; if(error){ toast('Não consegui gerar: '+error.message,true); return; }
+  if(!(data||[]).length){ toast('Nenhum recibo de '+alvo.paciente_nome+' em '+ano,true); return; }
+  const porProf={}; data.forEach(r=>{ (porProf[r.profissional_id]=porProf[r.profissional_id]||[]).push(r); });
+  const docs=Object.values(porProf).map(rs=>{ const r0=rs[0], total=rs.reduce((a,r)=>a+Number(r.valor),0);
+    const pars=['Declaro, para fins de Imposto de Renda, que recebi de '+r0.paciente_nome+(r0.paciente_cpf?' (CPF '+fmtCPF(r0.paciente_cpf)+')':'')+', no ano-calendário de '+ano+', a importância total de '+moedaBR(total)+' ('+valorExtenso(total)+'), referente a serviços de saúde, conforme os recibos abaixo:'];
+    rs.forEach(r=>pars.push('• '+dataBRsimples(r.data)+' · recibo nº '+String(r.numero).padStart(4,'0')+' · '+r.referente+(r.pagador_nome?' · pago por '+r.pagador_nome+(r.pagador_cpf?' (CPF '+fmtCPF(r.pagador_cpf)+')':''):'')+' · '+moedaBR(r.valor)));
+    pars.push('Profissional: '+r0.prof_nome+' · CPF '+fmtCPF(r0.prof_cpf)+(crmTexto({crm:r0.prof_crm,uf_crm:r0.prof_uf_crm})?' · '+crmTexto({crm:r0.prof_crm,uf_crm:r0.prof_uf_crm}):'')+'.');
+    return montarDoc('Informe de pagamentos — '+ano,[],[],null,null,{paragrafos:pars,semNumero:true,verificavel:true,un:null,
+      profOverride:{nome:r0.prof_nome,crm:r0.prof_crm,uf_crm:r0.prof_uf_crm,especialidade:r0.prof_especialidade},pacOverride:{nome:r0.paciente_nome,cpf:r0.paciente_cpf?fmtCPF(r0.paciente_cpf):''},
+      local:dataExtenso(hojeISO())+'.',carimbo:[r0.prof_nome,crmTexto({crm:r0.prof_crm,uf_crm:r0.prof_uf_crm}),'CPF '+fmtCPF(r0.prof_cpf)].filter(Boolean)}); });
+  registrarAcesso('recibo',alvo.paciente_id||null,'informe anual '+ano+' de '+alvo.paciente_nome);
+  imprimirDoc(docs); }
+
 // ---------- recibo de honorários e declaração de comparecimento ----------
 function tresCent(n){ if(n===0)return''; if(n===100)return'cem'; let s=''; const c=Math.floor(n/100),r=n%100;
   if(c)s+=CEN[c]; if(r){ if(s)s+=' e '; if(r<20)s+=UNI[r]; else { s+=DEZ[Math.floor(r/10)]; if(r%10)s+=' e '+UNI[r%10]; } } return s; }
@@ -2800,6 +2925,50 @@ function docRecibo(dados){
   ];
   return montarDoc('Recibo', [], [], dados.data||null, null, {paragrafos:pars, semNumero:true, verificavel:true});
 }
+// ---------- recibos guardados (pep_recibos): numerados por profissional, 2ª via igual à 1ª ----------
+let recibosOK=null;
+async function verificarRecibos(){ if(recibosOK!==null) return recibosOK; try{ const {error}=await sb.from('pep_recibos').select('id').limit(1); recibosOK=!error; }catch(e){ recibosOK=false; } return recibosOK; }
+async function dadosProfDe(id){
+  if(!id||id===usuarioAtual) return profCache;
+  try{ const {data}=await sb.from('pep_profissional').select('*').eq('user_id',id).maybeSingle(); return data||null; }catch(e){ return null; } }
+const moedaBR=v=>'R$ '+Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+const crmTexto=pf=>pf&&pf.crm?('CRM'+(pf.uf_crm?'-'+pf.uf_crm:'')+' '+pf.crm):'';
+function docReciboDeRegistro(r){
+  const v=Number(r.valor), crm=crmTexto({crm:r.prof_crm,uf_crm:r.prof_uf_crm});
+  const terceiro=!!r.pagador_nome;
+  const pagador=(terceiro?r.pagador_nome:r.paciente_nome)+((terceiro?r.pagador_cpf:r.paciente_cpf)?' (CPF '+fmtCPF(terceiro?r.pagador_cpf:r.paciente_cpf)+')':'');
+  const pars=[];
+  if(r.cancelado) pars.push('RECIBO CANCELADO em '+dataBRsimples(r.cancelado_em)+(r.motivo_cancelamento?' · motivo: '+r.motivo_cancelamento:'')+'. Este documento não tem validade.');
+  pars.push('Eu, '+r.prof_nome+', CPF '+fmtCPF(r.prof_cpf)+(crm?', '+crm:'')+', recebi de '+pagador+' a importância de '+moedaBR(v)+' ('+valorExtenso(v)+'), referente a '+r.referente+
+    (terceiro?', prestada a '+r.paciente_nome+(r.paciente_cpf?' (CPF '+fmtCPF(r.paciente_cpf)+')':''):'')+', em '+dataBRsimples(r.data)+(r.forma_pagamento?', paga em '+r.forma_pagamento:'')+'.');
+  pars.push('Para clareza e comprovação, firmo o presente recibo.');
+  return montarDoc('Recibo nº '+String(r.numero).padStart(4,'0'),[],[],r.data,null,{paragrafos:pars,semNumero:true,verificavel:!r.cancelado,un:null,
+    profOverride:{nome:r.prof_nome,crm:r.prof_crm,uf_crm:r.prof_uf_crm,especialidade:r.prof_especialidade},
+    pacOverride:{nome:r.paciente_nome,cpf:r.paciente_cpf?fmtCPF(r.paciente_cpf):''},
+    local:dataExtenso(r.data)+'.', carimbo:[r.prof_nome,[crm,r.prof_especialidade].filter(Boolean).join(' · '),'CPF '+fmtCPF(r.prof_cpf)].filter(Boolean)}); }
+// emite (grava e numera) o recibo do formulário; sem a tabela, cai no recibo antigo (não guardado)
+async function emitirReciboDoFormulario(){
+  if(!(await verificarRecibos())) return docRecibo({valor:$('rb-valor').value, referente:$('rb-ref').value, data:$('rb-data').value,
+      pagamento:$('rb-pagamento').value.trim(), pagador:$('rb-pagador').value.trim(), cpf:$('rb-cpf').value.trim()});
+  const p=pacienteSel; if(!p){ toast('Selecione um paciente',true); return null; }
+  const v=parseReais($('rb-valor').value); if(!(v>0)){ toast('Informe um valor válido (ex.: 250,00)',true); $('rb-valor').focus(); return null; }
+  if(!$('rb-data').value){ toast('Informe a data',true); return null; }
+  const pid=profDoRecibo(), pf=await dadosProfDe(pid);
+  if(!pf||!pf.nome){ toast('O profissional ainda não preencheu os Dados para impressão',true); return null; }
+  if(!cpfOk(soDigitos(pf.cpf))){ toast(pid===usuarioAtual?'Preencha o seu CPF em "Dados para impressão" (sai no recibo)':(pf.nome+' ainda não preencheu o CPF em "Dados para impressão"'),true); return null; }
+  const pagNome=$('rb-pagador').value.trim(), pagCpf=soDigitos($('rb-cpf').value);
+  if(pagCpf&&!cpfOk(pagCpf)){ toast('CPF de quem pagou é inválido',true); return null; }
+  const rec={profissional_id:pid,numero:0,data:$('rb-data').value,valor:v,referente:$('rb-ref').value.trim()||'consulta médica particular',
+    forma_pagamento:$('rb-pagamento').value.trim()||null,paciente_id:p.id,paciente_nome:p.nome,paciente_cpf:soDigitos(p.cpf)||null,
+    pagador_nome:pagNome||null,pagador_cpf:pagNome?(pagCpf||null):null,prof_nome:pf.nome,prof_cpf:soDigitos(pf.cpf),prof_crm:pf.crm||null,
+    prof_uf_crm:pf.uf_crm||null,prof_especialidade:pf.especialidade||null};
+  if(!rec.paciente_cpf&&!pagNome&&!confirm('O paciente está sem CPF no cadastro. Para dedução no Imposto de Renda o recibo precisa do CPF de quem pagou.\n\nEmitir mesmo assim?')) return null;
+  const {data,error}=await sb.from('pep_recibos').insert(rec).select().single();
+  if(error){ toast('Não consegui emitir: '+error.message,true); return null; }
+  registrarAcesso('recibo',p.id,'recibo nº '+data.numero+' · '+pf.nome+' · '+moedaBR(v));
+  toast('Recibo nº '+String(data.numero).padStart(4,'0')+' emitido ✓');
+  return docReciboDeRegistro(data); }
+function profDoRecibo(){ const c=$('rb-prof-campo'); return (c&&!c.hidden&&$('rb-prof').value)||usuarioAtual; }
 function docComparecimento(dados){
   const p=pacienteSel||{};
   const horario=(dados.de&&dados.ate)?', no período das '+dados.de+' às '+dados.ate:(dados.de?', a partir das '+dados.de:'');
@@ -2807,7 +2976,7 @@ function docComparecimento(dados){
     ' compareceu a consulta médica neste serviço no dia '+dataBRsimples(dados.data||hojeISO())+horario+'.'];
   if(dados.acompanhante) pars.push('Esteve acompanhado(a) por '+dados.acompanhante+'.');
   if(dados.finalidade) pars.push(dados.finalidade);
-  return montarDoc('Declaração de comparecimento', [], [], dados.data||null, null, {paragrafos:pars, semNumero:true, verificavel:true});
+  return montarDoc('Declaração de comparecimento', [], [], dados.data||null, null, Object.assign({paragrafos:pars, semNumero:true, verificavel:true},dados.prof?{profOverride:dados.prof,un:null}:{}));
 }
 function trocarTipoRecibo(){ const r=$('rb-tipo').value==='recibo';
   $('rb-campos-recibo').style.display=r?'':'none'; $('rb-campos-comp').style.display=r?'none':''; }
@@ -2817,19 +2986,26 @@ function abrirRecibo(){
   $('rb-data').value=hoje; $('rb-datac').value=hoje;
   ['rb-valor','rb-pagamento','rb-pagador','rb-cpf','rb-de','rb-ate','rb-acomp','rb-final'].forEach(i=>$(i).value='');
   $('rb-ref').value='consulta médica particular'; $('rb-tipo').value='recibo'; trocarTipoRecibo();
+  const pc=$('rb-prof-campo');
+  if((papelAtual==='secretaria'||papelAtual==='mestre')&&profsEquipe.length>(papelAtual==='secretaria'?0:1)){ pc.hidden=false;
+    $('rb-prof').innerHTML=profsEquipe.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+(x.id===usuarioAtual?' (você)':'')+'</option>').join('');
+    $('rb-prof').value=ehClinico()&&profsEquipe.some(x=>x.id===usuarioAtual)?usuarioAtual:(profsEquipe[0]&&profsEquipe[0].id)||''; }
+  else pc.hidden=true;
   openM('m-recibo');
 }
-function docDoRecibo(){
-  if($('rb-tipo').value==='recibo')
-    return docRecibo({valor:$('rb-valor').value, referente:$('rb-ref').value, data:$('rb-data').value,
-      pagamento:$('rb-pagamento').value.trim(), pagador:$('rb-pagador').value.trim(), cpf:$('rb-cpf').value.trim()});
+async function docDoRecibo(){
+  if($('rb-tipo').value==='recibo') return emitirReciboDoFormulario();
+  const pid=profDoRecibo(); let prof=null;
+  if(pid!==usuarioAtual||!(profCache&&profCache.nome)){ prof=await dadosProfDe(pid); if(!prof||!prof.nome){ toast('O profissional ainda não preencheu os Dados para impressão',true); return null; } }
   return docComparecimento({data:$('rb-datac').value, de:$('rb-de').value.trim(), ate:$('rb-ate').value.trim(),
-    acompanhante:$('rb-acomp').value.trim(), finalidade:$('rb-final').value.trim()});
+    acompanhante:$('rb-acomp').value.trim(), finalidade:$('rb-final').value.trim(), prof});
 }
 $('rb-tipo').onchange=trocarTipoRecibo;
-$('rb-imp').onclick=()=>{ const d=docDoRecibo(); if(d){ closeM('m-recibo'); imprimirDoc(d); } };
-$('rb-pdf').onclick=()=>{ const d=docDoRecibo(); if(d){ closeM('m-recibo'); baixarPDF(d); } };
-$('rb-env').onclick=()=>{ const d=docDoRecibo(); if(d){ closeM('m-recibo'); abrirEnviar(d); } };
+const acaoRecibo=fn=>async()=>{ const bs=['rb-imp','rb-pdf','rb-env'].map(i=>$(i)); bs.forEach(b=>b.disabled=true);
+  try{ const d=await docDoRecibo(); if(d){ closeM('m-recibo'); fn(d); } } finally{ bs.forEach(b=>b.disabled=false); } };
+$('rb-imp').onclick=acaoRecibo(d=>imprimirDoc(d));
+$('rb-pdf').onclick=acaoRecibo(d=>baixarPDF(d));
+$('rb-env').onclick=acaoRecibo(d=>abrirEnviar(d));
 
 // ---------- assinatura digital no próprio aparelho (certificado A1) ----------
 // O arquivo .pfx/.p12 e a senha ficam só na memória desta sessão: nunca são salvos
@@ -3186,6 +3362,7 @@ $('btn-busca').onclick=()=>abrirTela('busca');
 $('btn-agconsultas').onclick=()=>abrirTela('agconsultas');
 $('btn-pedidos').onclick=()=>abrirTela('pedidos');
 $('btn-equipe').onclick=()=>abrirTela('equipe');
+$('btn-recibos').onclick=()=>abrirTela('recibos');
 $('btn-agonline').onclick=()=>abrirTela('agonline');
 $('btn-agenda').onclick=()=>abrirTela('agenda');
 $('btn-painel').onclick=()=>abrirTela('painel');
@@ -3444,6 +3621,7 @@ function renderMain(){
   if(!pacienteSel&&tela==='backup') return renderBackup(c);
   if(!pacienteSel&&tela==='seguranca') return renderSeguranca(c);
   if(!pacienteSel&&tela==='equipe') return renderEquipe(c);
+  if(!pacienteSel&&tela==='recibos') return renderRecibos(c);
   if(papelAtual==='secretaria'&&!pacienteSel&&['agenda','busca','painel','backup'].includes(tela)){ tela=null; }
   if(!pacienteSel){ if(typeof renderHome==='function') return renderHome(c); c.appendChild(el('div','empty','Selecione um paciente na lista, ou clique em <b>+ Novo paciente</b>.')); return; }
   if(atendAtual){ (atendAtual.id && !atendAtual.editando)?renderAtendimentoSalvo(c):renderAtendimento(c); return; }
@@ -3752,16 +3930,21 @@ $('pf-addunid').onclick=()=>{ if(!unidadesOK){ toast('Rode o documentos_schema.s
 
 $('btn-prof').onclick=async()=>{ const d=dadosProf();
   $('pf-nome').value=d.nome||''; $('pf-crm').value=d.crm||''; $('pf-uf').value=d.uf_crm||'';
-  $('pf-esp').value=d.especialidade||''; $('pf-rqe').value=d.rqe||''; $('pf-unidade').value=d.unidade||'';
+  $('pf-esp').value=d.especialidade||''; $('pf-rqe').value=d.rqe||''; $('pf-unidade').value=d.unidade||''; $('pf-cpf').value=d.cpf?fmtCPF(d.cpf):'';
   await carregarUnidades(); renderUnidadesModal(); openM('m-prof'); };
 $('pf-save').onclick=async()=>{
   const d={nome:$('pf-nome').value.trim(),crm:$('pf-crm').value.trim(),uf_crm:$('pf-uf').value.trim().toUpperCase(),
            especialidade:$('pf-esp').value.trim(),unidade:(unidadeAtiva()||{}).nome||$('pf-unidade').value.trim()};
   if(unidadesOK) d.rqe=$('pf-rqe').value.trim()||null;      // a coluna só existe depois do documentos_schema.sql
   if(!d.nome){ toast('Informe o nome do profissional',true); return; }
+  const cpfP=soDigitos($('pf-cpf').value);
+  if(cpfP&&!cpfOk(cpfP)){ toast('CPF inválido. Confira os números.',true); $('pf-cpf').focus(); return; }
+  if(cpfP) d.cpf=cpfP;
   const btn=$('pf-save'); btn.disabled=true;
   const u=(await sb.auth.getUser()).data.user;
-  const {error}=await sb.from('pep_profissional').upsert(Object.assign({user_id:u.id},d),{onConflict:'user_id'});
+  let {error}=await sb.from('pep_profissional').upsert(Object.assign({user_id:u.id},d),{onConflict:'user_id'});
+  if(error&&/\bcpf\b/i.test(error.message||'')){ delete d.cpf; ({error}=await sb.from('pep_profissional').upsert(Object.assign({user_id:u.id},d),{onConflict:'user_id'}));
+    if(!error) toast('Para guardar o CPF, rode o recibos_schema.sql no Supabase',true); }
   btn.disabled=false;
   if(error){ toast('Erro ao salvar: '+error.message,true); return; }
   profCache=Object.assign(profCache,d); closeM('m-prof'); toast('Dados salvos na sua conta ✓');
@@ -3796,7 +3979,8 @@ function blocoCabecalho(un){
 }
 // unidadeId: a unidade onde o atendimento aconteceu. Sem ela, vale a ativa.
 function montarDoc(titulo,itens,obs,quando,unidadeId,extra){
-  const pr=dadosProf(), p=pacienteSel||{};
+  // profOverride/pacOverride: documento em nome de outro profissional (recibo emitido pela secretária, 2ª via)
+  const pr=(extra&&extra.profOverride)||dadosProf(), p=(extra&&extra.pacOverride)||pacienteSel||{};
   if(!pr.nome){ toast('Preencha os dados para impressão primeiro',true); $('btn-prof').click(); return null; }
   const un=unidadePorId(unidadeId)||(pr.unidade?{nome:pr.unidade}:null);
   const partes=String(titulo).split(' — ');
@@ -4564,7 +4748,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-03.1 · ajustar agendas';
+const VERSAO='2026-12-03.2 · recibos';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
@@ -6385,7 +6569,7 @@ if($('lock-ok')){
 }
 
 const ACAO_ROT={login:'Entrou no sistema',prontuario:'Abriu prontuário',backup:'Exportou backup',documento:'Gerou documento',
-  mesclar:'Juntou cadastros',equipe:'Alterou a equipe',portal:'Portal do paciente',cadastro:'Cadastro de paciente','apagou cadastro':'Apagou cadastro',agenda:'Agendamento online'};
+  mesclar:'Juntou cadastros',equipe:'Alterou a equipe',portal:'Portal do paciente',cadastro:'Cadastro de paciente','apagou cadastro':'Apagou cadastro',agenda:'Agendamento online',recibo:'Recibo'};
 async function renderSeguranca(c){
   const m=BLOQ_MIN();
   c.innerHTML='<div class="phead"><div><div class="nm">Segurança e acessos</div><div class="mt">Bloqueio de tela e trilha de auditoria (LGPD)</div></div></div>'+
@@ -8049,6 +8233,7 @@ function acoesBase(){
     {e:'➕',t:'Novo paciente',s:'Cadastrar um paciente',f:clk('#btn-novo-pac')},
     {e:'🗓️',t:'Agenda de consultas',s:'Consultas do dia',f:clk('#btn-agconsultas')},
     ...(ehMestre()?[{e:'👥',t:'Equipe e papéis',s:'Quem acessa o sistema e com qual papel',f:clk('#btn-equipe')}]:[]),
+    {e:'🧾',t:'Recibos',s:'Recibos emitidos, 2ª via, Carnê-Leão e informe anual',f:clk('#btn-recibos')},
     {e:'🌐',t:'Agendamento online',s:'Dias, horários, link e QR para o paciente marcar',f:clk('#btn-agonline')},
     {e:'📥',t:'Pedidos e lembretes',s:'Aprovar pedidos online e avisar quem vem amanhã',f:clk('#btn-pedidos')},
     {e:'🔁',t:'Retornos',s:'Quem precisa voltar',f:clk('#btn-agenda')},

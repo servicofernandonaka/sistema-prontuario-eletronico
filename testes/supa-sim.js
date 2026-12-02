@@ -81,6 +81,8 @@ async function instalar(page,{db=criarDB(),log=[]}={}){
       for(const r of (Array.isArray(body)?body:[body])){ const ex=db[tb].find(x=>x[k]===r[k]); if(ex){ Object.assign(ex,r); out.push(ex);} else { db[tb].push(r); out.push(r);} } return J(201,out); }
     if(meth==='POST'){ const comDono=['pep_portal_convites','pep_portal_docs','pep_agenda','pep_agenda_config'].includes(tb);
       const arr=(Array.isArray(body)?body:[body]).map(r=>({id:'n'+Math.random().toString(36).slice(2,8),criado_em:new Date().toISOString(),...(comDono&&tb==='pep_agenda'?{profissional_id:USER.id}:comDono?{owner_id:USER.id}:{}),...r}));
+      if(tb==='pep_recibos') arr.forEach(r=>{ const mx=db[tb].filter(x=>x.profissional_id===r.profissional_id).reduce((m,x)=>Math.max(m,x.numero||0),0);
+        r.numero=mx+1; r.emitido_por=USER.id; r.emitido_em=new Date().toISOString(); r.cancelado=false; });
       if(tb==='pep_portal_convites') arr.forEach(r=>{ r.expira_em=r.expira_em||new Date(Date.now()+7*864e5).toISOString(); r.tentativas=0; r.bloqueado=false; r.usado_em=null; });
       db[tb].push(...arr); return Jr(201,arr); }
     return J(200,[]);
