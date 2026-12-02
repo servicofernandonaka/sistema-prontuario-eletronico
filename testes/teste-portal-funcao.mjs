@@ -26,6 +26,7 @@ const db = {
 };
 const cfg = { ativo: true, nome_publico: "Dr. Teste", modo: "aprovar", duracao_min: 30, antecedencia_horas: 2, janela_dias: 14, dias: { 1: [["08:00", "10:00"]], 2: [["08:00", "10:00"]] } };
 let seq = 0;
+let agendasTeste = [{ owner_id: DR, slug: "slugDrTeste01", config: cfg }];
 const deps = { env: {}, agora: () => AGORA, aleatorio: (n) => new Uint8Array(n).map(() => Math.floor(Math.random() * 256)),
   convitePorHash: async (h) => db.convites.find((c) => c.token_hash === h) || null,
   atualizarConvite: async (id, p) => Object.assign(db.convites.find((c) => c.id === id), p),
@@ -41,7 +42,8 @@ const deps = { env: {}, agora: () => AGORA, aleatorio: (n) => new Uint8Array(n).
   marcarBaixado: async (id) => { db.docs.find((x) => x.id === id).baixado_em = "agora"; },
   urlAssinada: async (path) => "https://assinado/" + path,
   acessos: async (pac) => db.log.filter((l) => l.paciente_id === pac).reverse().map(({ em, acao, detalhe }) => ({ em, acao, detalhe: detalhe ?? null })),
-  configPorOwner: async (o) => (o === DR ? { slug: "slug", config: cfg } : null),
+  agendasAtivas: async () => agendasTeste,
+  nomesProfissionais: async (ids) => Object.fromEntries(ids.filter((i) => i === OUTRO).map((i) => [i, "Dra. Outra"])),
   ocupados: async (o, de, ate) => db.agenda.filter((x) => x.profissional_id === o && x.data >= de && x.data <= ate && x.status !== "cancelada"),
   inserirConsulta: async (r) => { db.agenda.push({ id: "n" + ++seq, preconsulta_em: null, ...r }); return { ok: true }; } };
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
@@ -67,7 +69,9 @@ ok(r.s === 404, "bloqueado não entra nem com dados certos");
 
 // início
 r = await chamar({ acao: "inicio", sessao: S });
-ok(r.s === 200 && r.j.proximas.length === 1 && r.j.proximas[0].id === "g1" && r.j.anteriores.length === 1, "vê só as próprias consultas deste médico");
+ok(r.s === 200 && r.j.proximas.map((x) => x.id).join() === "g1,g4" && r.j.anteriores.length === 1, "vê as próprias consultas com todos os profissionais da clínica");
+ok(r.j.proximas.find((x) => x.id === "g1").medico === "Dr. Teste" && r.j.proximas.find((x) => x.id === "g4").medico === "Dra. Outra", "cada consulta com o nome do profissional");
+ok(!r.j.proximas.some((x) => x.id === "g3"), "não vê consulta de outro paciente");
 ok(r.j.documentos.length === 1 && r.j.documentos[0].id === "d1" && !("storage_path" in r.j.documentos[0]), "vê só os próprios documentos, sem caminho interno");
 ok(r.j.acessos.some((a) => a.acao === "conectou um aparelho") && r.j.agendamento === true, "histórico de acessos e agendamento");
 const nAbriu = () => db.log.filter((l) => l.acao === "abriu o portal").length;
@@ -76,7 +80,7 @@ AGORA += 31 * 60_000; await chamar({ acao: "inicio", sessao: S }); ok(nAbriu() =
 
 // consultas de outros
 r = await chamar({ acao: "consulta", sessao: S, id: "g3", op: "cancelar" }); ok(r.s === 404 && db.agenda[2].status === "marcada", "não mexe em consulta de outro paciente");
-r = await chamar({ acao: "consulta", sessao: S, id: "g4", op: "cancelar" }); ok(r.s === 404, "não mexe em consulta de outro médico");
+r = await chamar({ acao: "consulta", sessao: S, id: "g4", op: "confirmar" }); ok(r.s === 200 && db.agenda[3].status === "confirmada" && r.j.consulta.medico === "Dra. Outra", "confirma a consulta com outro profissional da clínica");
 r = await chamar({ acao: "consulta", sessao: S, id: "g2", op: "cancelar" }); ok(r.s === 409, "não mexe em consulta passada");
 r = await chamar({ acao: "consulta", sessao: S, id: "g1", op: "confirmar" }); ok(r.s === 200 && db.agenda[0].status === "confirmada", "confirma a própria consulta");
 r = await chamar({ acao: "preconsulta", sessao: S, id: "g1", aceite: true, respostas: { motivo: "Dor" } });
@@ -87,6 +91,7 @@ r = await chamar({ acao: "documento", sessao: S, id: "d2" }); ok(r.s === 404, "n
 r = await chamar({ acao: "documento", sessao: S, id: "d1" }); ok(r.s === 200 && r.j.url.endsWith("dr1/p1/r.pdf") && db.docs[0].baixado_em, "baixa o próprio documento e marca como baixado");
 
 // marcar
+db.agenda[3].status = "atendida";   // a consulta com a outra profissional já passou: não conta no limite de 2
 r = await chamar({ acao: "horarios", sessao: S }); const dias = Object.keys(r.j.dias || {});
 ok(r.s === 200 && dias.includes("2026-12-01") && !r.j.dias["2026-11-30"]?.includes("09:00"), "horários livres sem o já ocupado");
 r = await chamar({ acao: "marcar", sessao: S, data: "2026-11-30", hora: "09:00" }); ok(r.s === 409, "não marca horário ocupado");
@@ -113,8 +118,8 @@ Object.assign(deps, {
   ultimoCodigo: async (pid) => [...db.codigos].reverse().find((c) => c.paciente_id === pid) || null,
   atualizarCodigo: async (id, p) => Object.assign(db.codigos.find((c) => c.id === id), p),
   enviarEmail: async (para, assunto, texto) => { if (emailResultado === "ok") emails.push({ para, assunto, texto }); return emailResultado; },
-  slugAtivo: async () => "slugAtivo123" });
-r = await chamar({ acao: "agenda_link" }); ok(r.j.slug === "slugAtivo123", "página de entrada recebe o link de agendamento");
+});
+r = await chamar({ acao: "agenda_link" }); ok(r.j.slug === "slugDrTeste01" && r.j.agendas.length === 1, "página de entrada: um profissional, link direto");
 r = await chamar({ acao: "codigo_pedir", cpf: "123.456.789-09", nascimento: "1960-05-02" }); ok(r.s === 404, "CPF certo com data errada: não acha");
 r = await chamar({ acao: "codigo_pedir", cpf: "98765432100", nascimento: "1950-01-01" }); ok(r.s === 422 && r.j.erro === "sem_email", "sem e-mail no cadastro: avisa");
 emailResultado = "nao_configurado"; r = await chamar({ acao: "codigo_pedir", cpf: "12345678909", nascimento: "1960-05-01" });
@@ -138,4 +143,22 @@ AGORA += 11 * 60_000; db.codigos = []; await chamar({ acao: "codigo_pedir", cpf:
 AGORA += 11 * 60_000; r = await chamar({ acao: "codigo_entrar", cpf: "12345678909", nascimento: "1960-05-01", codigo: c3 }); ok(r.s === 401, "código vence em 10 minutos");
 db.pacientes.p3 = { id: "p3", nome: "Duplicada", data_nascimento: "1960-05-01", cpf: "12345678909", email: "x@y.com" };
 r = await chamar({ acao: "codigo_pedir", cpf: "12345678909", nascimento: "1960-05-01" }); ok(r.s === 409, "cadastro duplicado não entra (evita abrir o paciente errado)");
+// ---------- clínica com dois profissionais ----------
+delete db.pacientes.p3;   // tira o cadastro duplicado criado no teste anterior
+agendasTeste = [{ owner_id: DR, slug: "slugDrTeste01", config: cfg }, { owner_id: OUTRO, slug: "slugOutra0001", config: { ...cfg, nome_publico: "Dra. Outra", modo: "confirmar" } },
+  { owner_id: "inativo", slug: "slugInativo01", config: { ...cfg, ativo: false, nome_publico: "Desligado" } }];
+r = await chamar({ acao: "agenda_link" });
+ok(r.j.slug === null && r.j.agendas.map((a) => a.medico).join() === "Dr. Teste,Dra. Outra", "página de entrada: lista os profissionais com agenda ligada (sem os desligados)");
+r = await chamar({ acao: "codigo_entrar", cpf: "12345678909", nascimento: "1960-05-01", codigo: "000000" }); // só para não depender de agenda única
+r = await chamar({ acao: "codigo_pedir", cpf: "12345678909", nascimento: "1960-05-01" }); ok(r.s !== 503, "login por código não depende de existir só uma agenda");
+db.codigos = []; emails.length = 0;
+r = await chamar({ acao: "codigo_pedir", cpf: "12345678909", nascimento: "1960-05-01" }); const c9 = (emails.at(-1)?.texto.match(/\b(\d{6})\b/) || [])[1];
+r = await chamar({ acao: "codigo_entrar", cpf: "12345678909", nascimento: "1960-05-01", codigo: c9 }); const S9 = r.j.sessao;
+db.agenda.filter((x) => x.paciente_id === "p1" && ["solicitada", "marcada", "confirmada"].includes(x.status)).forEach((x) => { x.status = "atendida"; });
+r = await chamar({ acao: "inicio", sessao: S9 }); ok(r.j.agendas.length === 2 && r.j.medico === "", "portal: oferece os dois profissionais para marcar");
+r = await chamar({ acao: "marcar", sessao: S9, data: "2026-12-08", hora: "08:00" }); ok(r.s === 400 && r.j.erro === "escolha_profissional", "marcar sem escolher profissional: pede a escolha");
+r = await chamar({ acao: "horarios", sessao: S9, slug: "slugOutra0001" }); ok(r.s === 200 && Object.keys(r.j.dias).length > 0, "horários da profissional escolhida");
+r = await chamar({ acao: "marcar", sessao: S9, slug: "slugOutra0001", data: "2026-12-08", hora: "08:00" });
+const nv = db.agenda.at(-1); ok(r.s === 200 && r.j.status === "marcada" && nv.profissional_id === OUTRO && r.j.medico === "Dra. Outra", "marca com a profissional escolhida (e no modo dela)");
+r = await chamar({ acao: "marcar", sessao: S9, slug: "slugInativo01", data: "2026-12-08", hora: "09:00" }); ok(r.s === 404, "não marca em agenda desligada");
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);

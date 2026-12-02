@@ -389,6 +389,10 @@
   .porta.off{opacity:.55;pointer-events:none}
   .pl-tit{display:flex;gap:12px;align-items:center;margin-bottom:14px}.pl-tit>span{font-size:26px;width:46px;height:46px;display:grid;place-items:center;border-radius:14px;background:#eef5fc}
   .pl-tit b{display:block;font-size:17px}.pl-tit small{color:var(--muted);font-size:13px}
+  .mc-lista{display:flex;flex-direction:column;gap:8px}
+  .mc-lista a{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;text-decoration:none;color:inherit;background:var(--card,#fff)}
+  .mc-lista a:hover{border-color:#bcd9f2;background:var(--brand-050,#eef6fd)}
+  .mc-lista a b{display:block}.mc-lista a small{color:var(--muted);font-size:12.5px}.mc-lista .av{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:#e6f1fb;color:#0a6fbd;font-weight:800;flex:0 0 40px}
   .pl-msg{color:#c62828;font-size:13.5px;text-align:center;margin-top:10px;min-height:1em}
   .pl-info{font-size:13.5px;color:var(--muted);margin:0 0 10px}
   .pl-nota{font-size:12px;color:var(--muted);text-align:center;margin:12px 0 0}
@@ -950,6 +954,11 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <a class="porta" id="porta-marcar" href="#"><span class="pe">📅</span><span><b>Marcar consulta</b><small>Escolha um horário livre. Não precisa de cadastro nem senha.</small></span><span class="ps">›</span></a>
     <button class="porta" type="button" id="porta-pac"><span class="pe">👤</span><span><b>Sou paciente</b><small>Minhas consultas, documentos e pré-consulta. Entre com CPF e código por e-mail.</small></span><span class="ps">›</span></button>
     <button class="porta" type="button" id="porta-prof"><span class="pe">🩺</span><span><b>Sou profissional</b><small>Acesso ao prontuário eletrônico (restrito à equipe).</small></span><span class="ps">›</span></button>
+  </div>
+  <div class="login-card" id="marcar-card" hidden>
+    <button type="button" class="li-voltar" id="mc-voltar">‹ Outras opções</button>
+    <div class="pl-tit"><span>📅</span><div><b>Com quem você quer marcar?</b><small>Escolha o profissional para ver os horários livres</small></div></div>
+    <div id="mc-lista" class="mc-lista"></div>
   </div>
   <div class="login-card" id="pac-card" hidden>
     <button type="button" class="li-voltar" id="pl-voltar">‹ Outras opções</button>
@@ -2869,7 +2878,7 @@ function show(v){ $('view-login').classList.toggle('hidden', v!=='login'); $('vi
 let portasProntas=false;
 function mostrarPortas(){
   let prof=/[?&#]prof\b/.test(location.search+location.hash); try{ if(localStorage.getItem('pep_porta')==='prof') prof=true; }catch(e){}
-  $('portas').hidden=prof; $('login-card').hidden=!prof; $('pac-card').hidden=true;
+  $('portas').hidden=prof; $('login-card').hidden=!prof; $('pac-card').hidden=true; $('marcar-card').hidden=true;
   if(portasProntas) return; portasProntas=true;
   $('porta-prof').onclick=()=>{ try{ localStorage.setItem('pep_porta','prof'); }catch(e){} $('portas').hidden=true; $('login-card').hidden=false; setTimeout(()=>$('li-email').focus(),30); };
   $('li-voltar').onclick=()=>{ try{ localStorage.removeItem('pep_porta'); }catch(e){} $('login-card').hidden=true; $('portas').hidden=false; };
@@ -2908,7 +2917,14 @@ function mostrarPortas(){
   [['pl-cpf','pl-pedir'],['pl-nasc','pl-pedir'],['pl-cod','pl-entrar']].forEach(([i,bt])=>$(i).addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $(bt).click(); } }));
   const pm=$('porta-marcar'); pm.classList.add('off');
   fetch(SUPABASE_URL+'/functions/v1/portal-paciente',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({acao:'agenda_link'})})
-    .then(r=>r.json()).then(j=>{ if(j&&j.slug){ pm.href='agendar.html?m='+encodeURIComponent(j.slug); pm.classList.remove('off'); }
+    .then(r=>r.json()).then(j=>{ const ags=(j&&j.agendas)||(j&&j.slug?[{slug:j.slug,medico:''}]:[]);
+      if(ags.length===1){ pm.href='agendar.html?m='+encodeURIComponent(ags[0].slug); pm.classList.remove('off'); }
+      else if(ags.length>1){ pm.href='#'; pm.classList.remove('off');
+        pm.querySelector('small').textContent='Escolha o profissional e um horário livre. Não precisa de cadastro nem senha.';
+        $('mc-lista').innerHTML=ags.map(a=>{ const ini=String(a.medico||'?').replace(/^(dra?\.?\s+)/i,'').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase();
+          return '<a href="agendar.html?m='+encodeURIComponent(a.slug)+'"><span class="av">'+esc(ini)+'</span><span><b>'+esc(a.medico||'Profissional')+'</b>'+(a.mensagem?'<small>'+esc(a.mensagem)+'</small>':'')+'</span></a>'; }).join('');
+        pm.onclick=ev=>{ ev.preventDefault(); $('portas').hidden=true; $('marcar-card').hidden=false; };
+        $('mc-voltar').onclick=()=>{ $('marcar-card').hidden=true; $('portas').hidden=false; }; }
       else pm.querySelector('small').textContent='O agendamento online está desligado no momento. Fale com o consultório.'; })
     .catch(()=>{ pm.querySelector('small').textContent='Sem conexão agora. Tente de novo em instantes.'; });
 }
@@ -4499,7 +4515,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-02.5 · agenda por profissional';
+const VERSAO='2026-12-02.6 · portal da clínica';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);

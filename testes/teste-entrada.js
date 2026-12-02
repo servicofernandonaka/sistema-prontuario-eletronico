@@ -12,20 +12,21 @@ const shot=(pg,n)=>pg.screenshot({path:path.join(os.tmpdir(),n+'.png'),fullPage:
   const {handle}=await import('file://'+out);
   const DR='dr1', db={pac:[{id:'p1',nome:'Maria Souza',cpf:'123.456.789-09',data_nascimento:'1960-05-01',email:'maria@exemplo.com',telefone:'11988887777',owner:null}],
     codigos:[],sessoes:[],log:[],agenda:[{id:'g1',profissional_id:DR,paciente_id:'p1',data:'2030-01-10',hora:'09:00',duracao_min:30,status:'marcada',tipo:'Consulta',preconsulta_em:null}]};
-  const emails=[]; let seq=0; let slug='slugDaClinica01';
+  const emails=[]; let seq=0; let slug='slugDaClinica01', segunda=false;
+  const agendasT=()=>!slug?[]:[{owner_id:DR,slug,config:{ativo:true,nome_publico:'Dr. Teste'}}].concat(segunda?[{owner_id:'dr2',slug:'slugDaSegunda1',config:{ativo:true,nome_publico:'Dra. Segunda',mensagem:'Pediatria'}}]:[]);
   const deps={env:{},agora:()=>Date.now(),aleatorio:n=>crypto.randomBytes(n),
     convitePorHash:async()=>null,atualizarConvite:async()=>{},paciente:async id=>db.pac.find(p=>p.id===id)||null,
     criarSessao:async r=>{const id='s'+ ++seq; db.sessoes.push({id,revogada:false,...r}); return id;},
     sessaoPorHash:async h=>db.sessoes.find(s=>s.token_hash===h)||null, atualizarSessao:async(id,p)=>Object.assign(db.sessoes.find(s=>s.id===id),p),
     registrar:async r=>db.log.push({em:new Date().toISOString(),...r}), ultimoLog:async()=>null,
     consultas:async pid=>db.agenda.filter(x=>x.paciente_id===pid), atualizarConsulta:async()=>{}, documentos:async()=>[], marcarBaixado:async()=>{}, urlAssinada:async()=>null,
-    acessos:async pid=>db.log.filter(l=>l.paciente_id===pid).reverse(), configPorOwner:async()=>({slug,config:{ativo:true,nome_publico:'Dr. Teste'}}), ocupados:async()=>[], inserirConsulta:async()=>({ok:true}),
+    acessos:async pid=>db.log.filter(l=>l.paciente_id===pid).reverse(), agendasAtivas:async()=>agendasT(), nomesProfissionais:async()=>({}), ocupados:async()=>[], inserirConsulta:async()=>({ok:true}),
     pacientesPorNascimento:async n=>db.pac.filter(p=>p.data_nascimento===n), ownerPadrao:async()=>DR,
     contarCodigos:async(pid,desde)=>db.codigos.filter(c=>c.paciente_id===pid&&c.criado_em>=desde).length,
     salvarCodigo:async r=>db.codigos.push({id:'k'+ ++seq,tentativas:0,usado_em:null,...r}),
     ultimoCodigo:async pid=>[...db.codigos].reverse().find(c=>c.paciente_id===pid)||null,
     atualizarCodigo:async(id,p)=>Object.assign(db.codigos.find(c=>c.id===id),p),
-    enviarEmail:async(para,assunto,texto)=>{emails.push({para,texto}); return 'ok';}, slugAtivo:async()=>slug};
+    enviarEmail:async(para,assunto,texto)=>{emails.push({para,texto}); return 'ok';}};
   const b=await chromium.launch(); const ctx=await b.newContext({serviceWorkers:'block'}); const errs=[]; await ctx.addInitScript(()=>{ window.confirm=()=>true; });
   await ctx.route('**/functions/v1/portal-paciente',async route=>{ const rq=route.request();
     const r=await handle(new Request('https://x/',{method:rq.method(),headers:{'user-agent':await rq.headerValue('user-agent')||''},body:rq.method()==='POST'?rq.postData():undefined}),deps);
@@ -53,6 +54,10 @@ const shot=(pg,n)=>pg.screenshot({path:path.join(os.tmpdir(),n+'.png'),fullPage:
   await pg.reload(); await pg.waitForTimeout(1000); ok(await pg.isVisible('#portas'),'depois de voltar, mostra as portas de novo');
   slug=null; const pg2=await ctx.newPage(); await pg2.goto('http://localhost:8771/'); await pg2.waitForTimeout(1200);
   ok((await pg2.getAttribute('#porta-marcar','class')).includes('off')&&(await pg2.textContent('#porta-marcar')).includes('desligado'),'agendamento desligado: porta desativada com aviso'); slug='slugDaClinica01';
+  segunda=true; const pg3=await ctx.newPage(); await pg3.goto('http://localhost:8771/'); await pg3.waitForTimeout(1200);
+  await pg3.click('#porta-marcar'); await pg3.waitForTimeout(200);
+  ok(await pg3.isVisible('#marcar-card')&&(await pg3.textContent('#mc-lista')).includes('Dra. Segunda')&&(await pg3.getAttribute('#mc-lista a >> nth=1','href'))==='agendar.html?m=slugDaSegunda1','dois profissionais: "Com quem você quer marcar?" com o link de cada um');
+  await shot(pg3,'entrada-com-quem'); await pg3.click('#mc-voltar'); ok(await pg3.isVisible('#portas'),'volta às portas'); await pg3.close(); segunda=false;
   await pg.setViewportSize({width:390,height:844}); await shot(pg,'entrada-portas-celular');
   ok(await pg.evaluate(()=>document.documentElement.scrollWidth)<=390,'sem rolagem horizontal no celular');
   // ---------- login do paciente ----------

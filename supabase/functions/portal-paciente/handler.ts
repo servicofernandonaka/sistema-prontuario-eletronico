@@ -5,7 +5,8 @@
 //   entrar   {convite, nascimento, cpf4}            → {sessao}             (convite enviado pelo médico no WhatsApp)
 //   codigo_pedir  {cpf, nascimento}                 → envia um código de 6 dígitos ao e-mail do cadastro
 //   codigo_entrar {cpf, nascimento, codigo}         → {sessao}             (entrada pela página aberta)
-//   agenda_link   {}                                → {slug} do agendamento online ativo (para a página de entrada)
+//   agenda_link   {}                                → profissionais com agendamento online ligado (página de entrada: "Com quem?")
+//   horarios/marcar aceitam {slug} para escolher o profissional (a clínica pode ter vários)
 //   inicio   {sessao}                               → nome, consultas, documentos, acessos, agendamento
 //   consulta {sessao, id, op: confirmar|cancelar}   → confirma ou cancela uma consulta DELE
 //   preconsulta {sessao, id, respostas, aceite}     → envia a pré-consulta de uma consulta DELE
@@ -36,22 +37,22 @@ export type Deps = {
   ultimoLog: (sessao: string, acao: string) => Promise<string | null>;          // data do último registro desta ação nesta sessão
   consultas: (paciente: string) => Promise<Consulta[]>;
   atualizarConsulta: (id: string, patch: Record<string, unknown>) => Promise<void>;
-  documentos: (paciente: string) => Promise<{ id: string; titulo: string; criado_em: string; baixado_em: string | null; storage_path: string; nome_arquivo: string }[]>;
+  documentos: (paciente: string) => Promise<{ id: string; titulo: string; criado_em: string; baixado_em: string | null; storage_path: string; nome_arquivo: string; owner_id?: string | null }[]>;
   marcarBaixado: (id: string) => Promise<void>;
   urlAssinada: (path: string, nome: string) => Promise<string | null>;
   acessos: (paciente: string) => Promise<{ em: string; acao: string; detalhe: string | null }[]>;
-  configPorOwner: (owner: string) => Promise<{ slug: string; config: unknown } | null>;
+  agendasAtivas: () => Promise<{ owner_id: string; slug: string; config: unknown }[]>;   // agendamentos online ligados (um por profissional)
+  nomesProfissionais: (ids: string[]) => Promise<Record<string, string>>;              // nome do profissional (Dados para impressão)
   ocupados: (owner: string, de: string, ate: string) => Promise<{ data: string; hora: string | null; duracao_min: number | null }[]>;
   inserirConsulta: (row: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; conflito: boolean }>;
   // entrada pela página aberta
   pacientesPorNascimento: (nasc: string) => Promise<PacienteBusca[]>;
-  ownerPadrao: () => Promise<string | null>;                                 // o médico da agenda online ativa (clínica de um médico só)
+  ownerPadrao: () => Promise<string | null>;                                 // a quem atribuir o registro de acesso (o mestre da clínica)
   contarCodigos: (paciente: string, desde: string) => Promise<number>;
   salvarCodigo: (row: Record<string, unknown>) => Promise<void>;
   ultimoCodigo: (paciente: string) => Promise<Codigo | null>;
   atualizarCodigo: (id: string, patch: Record<string, unknown>) => Promise<void>;
   enviarEmail: (para: string, assunto: string, texto: string) => Promise<"ok" | "nao_configurado" | "falhou">;
-  slugAtivo: () => Promise<string | null>;
 };
 
 const ATIVAS = ["solicitada", "marcada", "confirmada"];
@@ -87,6 +88,12 @@ async function acharPaciente(d: Deps, cpf: unknown, nasc: unknown): Promise<Paci
   return achados[0] || null;
 }
 
+// agendamentos online ligados, já normalizados, em ordem de nome
+async function agendas(d: Deps) {
+  return (await d.agendasAtivas()).map((a) => ({ owner: a.owner_id, slug: a.slug, cfg: normalizarCfg(a.config) }))
+    .filter((a) => a.cfg.ativo).sort((x, y) => x.cfg.nome_publico.localeCompare(y.cfg.nome_publico, "pt-BR"));
+}
+
 export async function handle(req: Request, d: Deps): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(d) });
   if (req.method !== "POST") return json(d, 405, { erro: "metodo_nao_permitido" });
@@ -120,7 +127,10 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   }
 
   // ---------- página de entrada: qual é o link de agendamento ----------
-  if (acao === "agenda_link") return json(d, 200, { ok: true, slug: await d.slugAtivo() });
+  if (acao === "agenda_link") {
+    const ag = (await agendas(d)).map((a) => ({ slug: a.slug, medico: a.cfg.nome_publico, mensagem: a.cfg.mensagem }));
+    return json(d, 200, { ok: true, slug: ag.length === 1 ? ag[0].slug : null, agendas: ag });
+  }
 
   // ---------- entrada pela página aberta: código por e-mail ----------
   if (acao === "codigo_pedir" || acao === "codigo_entrar") {
@@ -168,10 +178,18 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   const log = (a: string, det?: string | null) => d.registrar({ owner_id: s.owner_id, paciente_id: s.paciente_id, sessao_id: s.id, acao: a, detalhe: det ?? null });
   const p = await d.paciente(s.paciente_id);
   if (!p) return json(d, 401, { erro: "sessao_invalida" });
-  const minhas = async () => (await d.consultas(p.id)).filter((x) => !x.profissional_id || x.profissional_id === s.owner_id);
+  // portal da clínica: todas as consultas do paciente, com qualquer profissional
+  const minhas = async () => await d.consultas(p.id);
+  const ags = await agendas(d);
+  let nomes: Record<string, string> = {};
+  const nomear = async (ids: (string | null | undefined)[]) => {
+    const faltam = [...new Set(ids.filter((x): x is string => !!x && !nomes[x]))];
+    ags.forEach((a) => { if (a.cfg.nome_publico) nomes[a.owner] = a.cfg.nome_publico; });
+    const resto = faltam.filter((x) => !nomes[x]); if (resto.length) nomes = { ...nomes, ...(await d.nomesProfissionais(resto)) };
+  };
   const passou = (x: Consulta) => absMin(x.data, hhmm(x.hora) ?? 0) + (x.duracao_min || 30) < absMin(agora.data, agora.min);
   const vistaConsulta = (x: Consulta) => ({ id: x.id, data: x.data, hora: x.hora ? String(x.hora).slice(0, 5) : null, duracao_min: x.duracao_min || 30,
-    status: x.status, tipo: x.tipo, preconsulta: !!x.preconsulta_em, passada: passou(x) });
+    status: x.status, tipo: x.tipo, preconsulta: !!x.preconsulta_em, passada: passou(x), medico: (x.profissional_id && nomes[x.profissional_id]) || "" });
 
   if (acao === "sair") { await d.atualizarSessao(s.id, { revogada: true }); await log("desconectou este aparelho"); return json(d, 200, { ok: true }); }
 
@@ -181,10 +199,13 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     const cs = (await minhas()).sort((a, z) => (a.data + (a.hora || "")).localeCompare(z.data + (z.hora || "")));
     const prox = cs.filter((x) => !passou(x) && ATIVAS.includes(x.status));
     const ant = cs.filter((x) => passou(x) || !ATIVAS.includes(x.status)).reverse().slice(0, 15);
-    const docs = (await d.documentos(p.id)).map((x) => ({ id: x.id, titulo: x.titulo, criado_em: x.criado_em, baixado: !!x.baixado_em }));
-    const cfgReg = await d.configPorOwner(s.owner_id), cfg = cfgReg ? normalizarCfg(cfgReg.config) : null;
-    return json(d, 200, { ok: true, nome: primeiroNome(p.nome), medico: cfg?.nome_publico || "", agendamento: !!cfg?.ativo,
-      modo: cfg?.modo || "aprovar", duracao_min: cfg?.duracao_min || 30,
+    const docsRaw = await d.documentos(p.id);
+    await nomear([...cs.map((x) => x.profissional_id), ...docsRaw.map((x) => x.owner_id)]);
+    const docs = docsRaw.map((x) => ({ id: x.id, titulo: x.titulo, criado_em: x.criado_em, baixado: !!x.baixado_em, medico: (x.owner_id && nomes[x.owner_id]) || "" }));
+    const uma = ags.length === 1 ? ags[0].cfg : null;
+    return json(d, 200, { ok: true, nome: primeiroNome(p.nome), medico: uma?.nome_publico || "", agendamento: ags.length > 0,
+      agendas: ags.map((a) => ({ slug: a.slug, medico: a.cfg.nome_publico, modo: a.cfg.modo, duracao_min: a.cfg.duracao_min })),
+      modo: uma?.modo || "aprovar", duracao_min: uma?.duracao_min || 30,
       proximas: prox.map(vistaConsulta), anteriores: ant.map(vistaConsulta), documentos: docs, acessos: (await d.acessos(p.id)).slice(0, 30) });
   }
 
@@ -207,31 +228,35 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
       await d.atualizarConsulta(x.id, { status: "cancelada" }); x.status = "cancelada";
       await log("cancelou a consulta", quando);
     } else return json(d, 400, { erro: "acao_invalida" });
+    await nomear([x.profissional_id]);
     return json(d, 200, { ok: true, consulta: vistaConsulta(x) });
   }
 
   if (acao === "horarios" || acao === "marcar") {
-    const reg = await d.configPorOwner(s.owner_id), cfg = reg ? normalizarCfg(reg.config) : null;
-    if (!cfg || !cfg.ativo) return json(d, 404, { erro: "agenda_indisponivel" });
+    if (!ags.length) return json(d, 404, { erro: "agenda_indisponivel" });
+    const slug = String(b?.slug || "");
+    const ag = slug ? ags.find((a) => a.slug === slug) : (ags.length === 1 ? ags[0] : null);
+    if (!ag) return json(d, slug ? 404 : 400, { erro: slug ? "agenda_indisponivel" : "escolha_profissional" });
+    const cfg = ag.cfg, dono = ag.owner;
     if (acao === "horarios") {
       const de = isoData(b?.de) || agora.data; let ate = isoData(b?.ate) || somaDias(de, cfg.janela_dias);
       if (ate > somaDias(de, 31)) ate = somaDias(de, 31);
-      const oc = await d.ocupados(s.owner_id, de, ate); const dias: Record<string, string[]> = {};
+      const oc = await d.ocupados(dono, de, ate); const dias: Record<string, string[]> = {};
       for (let x = de; x <= ate; x = somaDias(x, 1)) { const h = horariosDoDia(cfg, x, oc, agora); if (h.length) dias[x] = h; }
       return json(d, 200, { ok: true, dias });
     }
     const data = isoData(b?.data), hora = hhmm(b?.hora);
     if (!data || hora == null) return json(d, 400, { erro: "horario_invalido" });
     if ((await minhas()).filter((x) => ATIVAS.includes(x.status) && !passou(x)).length >= 2) return json(d, 429, { erro: "limite_consultas" });
-    const oc = await d.ocupados(s.owner_id, data, data);
+    const oc = await d.ocupados(dono, data, data);
     if (!horariosDoDia(cfg, data, oc, agora).includes(fmt(hora))) return json(d, 409, { erro: "horario_indisponivel" });
     const motivo = String(b?.motivo || "").replace(/\s+/g, " ").trim().slice(0, 200);
     const status = cfg.modo === "confirmar" ? "marcada" : "solicitada";
-    const r = await d.inserirConsulta({ profissional_id: s.owner_id, paciente_id: p.id, nome: null, telefone: p.telefone, data, hora: fmt(hora),
+    const r = await d.inserirConsulta({ profissional_id: dono, paciente_id: p.id, nome: null, telefone: p.telefone, data, hora: fmt(hora),
       duracao_min: cfg.duracao_min, tipo: "Consulta (portal do paciente)", status, origem: "portal", observacao: motivo || null });
     if (!r.ok) return json(d, r.conflito ? 409 : 500, { erro: r.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
-    await log(status === "solicitada" ? "pediu uma consulta" : "marcou uma consulta", dataBR(data) + " " + fmt(hora));
-    return json(d, 200, { ok: true, status, data, hora: fmt(hora) });
+    await log(status === "solicitada" ? "pediu uma consulta" : "marcou uma consulta", dataBR(data) + " " + fmt(hora) + (cfg.nome_publico ? " · " + cfg.nome_publico : ""));
+    return json(d, 200, { ok: true, status, data, hora: fmt(hora), medico: cfg.nome_publico });
   }
 
   if (acao === "documento") {

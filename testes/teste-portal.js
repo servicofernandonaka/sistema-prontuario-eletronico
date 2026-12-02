@@ -52,7 +52,7 @@ const shot=(pg,n,full=true)=>pg.screenshot({path:path.join(os.tmpdir(),n+'.png')
     marcarBaixado:async id=>{ T('pep_portal_docs').find(x=>x.id===id).baixado_em=new Date().toISOString(); },
     urlAssinada:async(p,n)=>'http://localhost:8769/testes/doc-falso.pdf',
     acessos:async pid=>[...T('pep_portal_log')].filter(l=>l.paciente_id===pid).reverse().map(({em,acao,detalhe})=>({em,acao,detalhe:detalhe??null})),
-    configPorOwner:async o=>db.pep_agenda_config.find(x=>x.owner_id===o)||null,
+    agendasAtivas:async()=>db.pep_agenda_config.filter(x=>x.config&&x.config.ativo), nomesProfissionais:async ids=>Object.fromEntries(db.pep_profissional.filter(x=>ids.includes(x.user_id)).map(x=>[x.user_id,x.nome])),
     ocupados:async(o,de,ate)=>db.pep_agenda.filter(x=>x.profissional_id===o&&x.data>=de&&x.data<=ate&&x.status!=='cancelada'),
     inserirConsulta:async r=>{ db.pep_agenda.push({id:'q'+crypto.randomBytes(3).toString('hex'),...r}); return {ok:true}; }};
   await pac.route('**/functions/v1/portal-paciente',async route=>{ const rq=route.request();
@@ -95,6 +95,21 @@ const shot=(pg,n,full=true)=>pg.screenshot({path:path.join(os.tmpdir(),n+'.png')
   const ac=await pac.textContent('#bd');
   ok(['Conectou um aparelho','Confirmou a consulta','Respondeu a pré-consulta','Baixou um documento','Pediu uma consulta'].every(x=>ac.includes(x)),'histórico mostra tudo para o paciente');
   await shot(pac,'portal-acessos');
+  // clínica com dois profissionais
+  db.pep_profissional.push({user_id:'dra2',nome:'Dra. Colega'});
+  db.pep_agenda_config.push({owner_id:'dra2',slug:'slugColega001',config:{ativo:true,nome_publico:'Dra. Colega',modo:'confirmar',duracao_min:30,antecedencia_horas:0,janela_dias:14,dias:{0:[['08:00','18:00']],1:[['08:00','18:00']],2:[['08:00','18:00']],3:[['08:00','18:00']],4:[['08:00','18:00']],5:[['08:00','18:00']],6:[['08:00','18:00']]}}});
+  db.pep_agenda.filter(x=>x.paciente_id==='p1'&&['solicitada','marcada','confirmada'].includes(x.status)).forEach(x=>{ x.status='atendida'; });
+  db.pep_agenda.push({id:'cola1',profissional_id:'dra2',paciente_id:'p1',data:'2030-02-02',hora:'09:00',duracao_min:30,status:'marcada',tipo:'Consulta'});
+  await pac.goto('about:blank'); await pac.goto('http://localhost:8769/portal.html'); await pac.waitForTimeout(900);
+  ok((await pac.textContent('#bd')).includes('Dra. Colega'),'portal: consulta com a outra profissional, com o nome dela');
+  db.pep_agenda.find(x=>x.id==='cola1').status='atendida';
+  await pac.goto('about:blank'); await pac.goto('http://localhost:8769/portal.html'); await pac.waitForTimeout(900);
+  await pac.click('[data-aba="marcar"]'); await pac.waitForTimeout(300);
+  ok((await pac.textContent('#bd')).includes('Com quem você quer marcar?'),'portal: pergunta com quem marcar');
+  await pac.click('button:has-text("Dra. Colega")'); await pac.waitForTimeout(700);
+  await pac.click('.dias button >> nth=1'); await pac.click('.horas button >> nth=0'); await pac.click('text=Marcar este horário'); await pac.waitForTimeout(900);
+  ok(db.pep_agenda.at(-1).profissional_id==='dra2'&&db.pep_agenda.at(-1).status==='marcada','portal: marca com a profissional escolhida, no modo dela');
+  await shot(pac,'portal-com-quem');
   // recarregar mantém a sessão
   await pac.goto('about:blank'); await pac.goto('http://localhost:8769/portal.html'); await pac.waitForTimeout(700);
   ok((await pac.textContent('#t1')).includes('Olá, Maria'),'reabrir o portal não pede o convite de novo');

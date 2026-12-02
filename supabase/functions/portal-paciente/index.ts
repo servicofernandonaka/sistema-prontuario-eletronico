@@ -19,18 +19,23 @@ Deno.serve((req) => handle(req, {
   ultimoLog: async (sessao, acao) => (await admin.from("pep_portal_log").select("em").eq("sessao_id", sessao).eq("acao", acao).order("em", { ascending: false }).limit(1).maybeSingle()).data?.em ?? null,
   consultas: async (pac) => (await admin.from("pep_agenda").select("id,profissional_id,paciente_id,data,hora,duracao_min,status,tipo,preconsulta_em").eq("paciente_id", pac).order("data", { ascending: false }).limit(60)).data ?? [],
   atualizarConsulta: async (id, patch) => { await admin.from("pep_agenda").update(patch).eq("id", id); },
-  documentos: async (pac) => (await admin.from("pep_portal_docs").select("id,titulo,criado_em,baixado_em,storage_path,nome_arquivo").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(200)).data ?? [],
+  documentos: async (pac) => (await admin.from("pep_portal_docs").select("id,titulo,criado_em,baixado_em,storage_path,nome_arquivo,owner_id").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(200)).data ?? [],
   marcarBaixado: async (id) => { await admin.from("pep_portal_docs").update({ baixado_em: new Date().toISOString() }).eq("id", id); },
   urlAssinada: async (path, nome) => (await admin.storage.from(BUCKET).createSignedUrl(path, 60, { download: nome })).data?.signedUrl ?? null,
   acessos: async (pac) => (await admin.from("pep_portal_log").select("em,acao,detalhe").eq("paciente_id", pac).order("em", { ascending: false }).limit(30)).data ?? [],
-  configPorOwner: async (owner) => (await admin.from("pep_agenda_config").select("slug,config").eq("owner_id", owner).maybeSingle()).data,
+  agendasAtivas: async () => ((await admin.from("pep_agenda_config").select("owner_id,slug,config")).data ?? []).filter((x: any) => x.config?.ativo === true),
+  nomesProfissionais: async (ids) => { const { data } = await admin.from("pep_profissional").select("user_id,nome").in("user_id", ids);
+    const m: Record<string, string> = {}; (data ?? []).forEach((x: any) => { if (x.nome) m[x.user_id] = x.nome; }); return m; },
   ocupados: async (owner, de, ate) => (await admin.from("pep_agenda").select("data,hora,duracao_min").eq("profissional_id", owner).gte("data", de).lte("data", ate).in("status", ATIVAS_E_FEITAS)).data ?? [],
   inserirConsulta: async (row) => { const { error } = await admin.from("pep_agenda").insert(row); return error ? { ok: false, conflito: error.code === "23505" } : { ok: true }; },
   // entrada pela página aberta
   pacientesPorNascimento: async (nasc) => ((await admin.from("pep_pacientes").select("*").eq("data_nascimento", nasc).limit(50)).data ?? [])
     .map((p: any) => ({ id: p.id, nome: p.nome, cpf: p.cpf, email: p.email ?? null, owner: p.owner_id ?? p.user_id ?? p.profissional_id ?? null })),
-  ownerPadrao: async () => { const { data } = await admin.from("pep_agenda_config").select("owner_id,config"); const at = (data ?? []).filter((x: any) => x.config?.ativo === true);
-    return at.length === 1 ? at[0].owner_id : (data?.length === 1 ? data[0].owner_id : null); },
+  ownerPadrao: async () => {
+    const eq = await admin.from("pep_equipe").select("user_id").eq("papel", "mestre").eq("ativo", true).limit(1).maybeSingle();
+    if (eq.data?.user_id) return eq.data.user_id;
+    const { data } = await admin.from("pep_agenda_config").select("owner_id,config"); const at = (data ?? []).filter((x: any) => x.config?.ativo === true);
+    return at.length ? at[0].owner_id : (data?.length ? data[0].owner_id : null); },
   contarCodigos: async (pac, desde) => (await admin.from("pep_portal_codigos").select("id", { count: "exact", head: true }).eq("paciente_id", pac).gte("criado_em", desde)).count ?? 0,
   salvarCodigo: async (row) => { const { error } = await admin.from("pep_portal_codigos").insert(row); if (error) throw error; },
   ultimoCodigo: async (pac) => (await admin.from("pep_portal_codigos").select("id,expira_em,usado_em,tentativas,codigo_hash").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(1).maybeSingle()).data,
@@ -48,6 +53,4 @@ Deno.serve((req) => handle(req, {
     if (!r.ok) { console.error("e-mail recusado", r.status); return "falhou"; }
     return "ok";
   },
-  slugAtivo: async () => { const { data } = await admin.from("pep_agenda_config").select("slug,config"); const at = (data ?? []).filter((x: any) => x.config?.ativo === true);
-    return at.length === 1 ? at[0].slug : null; },
 }));

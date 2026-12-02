@@ -202,7 +202,7 @@ function abaConsultas() {
   if (!dados.proximas.length) bd.appendChild(el("div", "Nenhuma consulta marcada.", "vazio"));
   dados.proximas.forEach(function (c) {
     var it = el("div", null, "it"); it.appendChild(el("div", dataLonga(c.data) + (c.hora ? " · " + c.hora : ""), "q"));
-    if (c.tipo) it.appendChild(el("div", c.tipo, "s"));
+    if (c.medico || c.tipo) it.appendChild(el("div", [c.medico, c.tipo].filter(Boolean).join(" · "), "s"));
     var st = ST[c.status] || [c.status, ""]; it.appendChild(el("span", st[0], "tag " + st[1]));
     var acoes = el("div", null, "duas");
     if (c.status === "marcada") { var bc = el("button", "✔ Confirmar presença", "verde"); bc.onclick = function () { agir(c, "confirmar", bc); }; acoes.appendChild(bc); }
@@ -213,7 +213,7 @@ function abaConsultas() {
   if (dados.agendamento) { var bm = el("button", "➕ Marcar nova consulta", "sec"); bm.onclick = function () { mostrar("marcar"); }; bd.appendChild(bm); }
   if (dados.anteriores.length) {
     bd.appendChild(el("h2", "Anteriores")); var box = el("div");
-    dados.anteriores.forEach(function (c) { var l = el("div", null, "lin"), t = el("div"); t.appendChild(el("b", dataCurta(c.data) + (c.hora ? " · " + c.hora : ""))); if (c.tipo) t.appendChild(el("small", c.tipo));
+    dados.anteriores.forEach(function (c) { var l = el("div", null, "lin"), t = el("div"); t.appendChild(el("b", dataCurta(c.data) + (c.hora ? " · " + c.hora : ""))); if (c.medico || c.tipo) t.appendChild(el("small", [c.medico, c.tipo].filter(Boolean).join(" · ")));
       var st = /^(solicitada|marcada|confirmada)$/.test(c.status) ? ["Já passou", "mut"] : (ST[c.status] || [c.status, ""]); l.appendChild(t); l.appendChild(el("span", st[0], "tag " + st[1])); box.appendChild(l); });
     bd.appendChild(box);
   }
@@ -236,11 +236,21 @@ function preconsulta(c) {
   });
 }
 // ---------- marcar ----------
+var agEscolhida = null;
 function abaMarcar() {
   if (!dados.agendamento) { bd.appendChild(el("div", "No momento o agendamento pelo portal está desligado. Fale com o consultório para marcar.", "vazio")); return; }
-  bd.appendChild(el("p", "Escolha o dia e o horário. " + (dados.modo === "aprovar" ? "O consultório confirma o seu pedido." : "A consulta já fica marcada."), "nota"));
+  var ags = dados.agendas || [];
+  if (ags.length === 1) agEscolhida = ags[0];
+  if (!agEscolhida || !ags.some(function (a) { return a.slug === agEscolhida.slug; })) {
+    bd.appendChild(el("h2", "Com quem você quer marcar?"));
+    ags.forEach(function (a) { var b = el("button", a.medico || "Profissional", "sec"); b.onclick = function () { agEscolhida = a; mostrar("marcar"); }; bd.appendChild(b); });
+    return;
+  }
+  if (ags.length > 1) { var tr = el("button", "‹ Trocar profissional (" + (agEscolhida.medico || "") + ")", "sec"); tr.style.marginTop = "0"; tr.onclick = function () { agEscolhida = null; mostrar("marcar"); }; bd.appendChild(tr); }
+  var modo = agEscolhida.modo || dados.modo;
+  bd.appendChild(el("p", (agEscolhida.medico ? agEscolhida.medico + " · " : "") + "Escolha o dia e o horário. " + (modo === "aprovar" ? "O consultório confirma o seu pedido." : "A consulta já fica marcada."), "nota"));
   var cx = el("div", "Buscando horários livres…", "vazio"); bd.appendChild(cx);
-  chamar("horarios").then(function (r) {
+  chamar("horarios", { slug: agEscolhida.slug }).then(function (r) {
     limpa(cx); cx.className = "";
     var dias = Object.keys((r.j && r.j.dias) || {}).sort();
     if (!dias.length) { cx.className = "vazio"; cx.textContent = "Não há horários livres nos próximos dias. Fale com o consultório."; return; }
@@ -256,9 +266,9 @@ function abaMarcar() {
       var lm = el("label", "Motivo (opcional)", "f"); lm.htmlFor = "motivo"; form.appendChild(lm);
       var mo = el("input", null, "f"); mo.id = "motivo"; mo.maxLength = 200; mo.style.fontSize = "16px"; mo.style.letterSpacing = "0"; form.appendChild(mo);
       var msg = el("div", "", "msg"); form.appendChild(msg);
-      var ok = el("button", dados.modo === "aprovar" ? "Pedir este horário" : "Marcar este horário", "verde"); form.appendChild(ok);
+      var ok = el("button", modo === "aprovar" ? "Pedir este horário" : "Marcar este horário", "verde"); form.appendChild(ok);
       ok.onclick = function () { ok.disabled = true;
-        chamar("marcar", { data: sel.data, hora: sel.hora, motivo: mo.value }).then(function (r2) {
+        chamar("marcar", { slug: agEscolhida.slug, data: sel.data, hora: sel.hora, motivo: mo.value }).then(function (r2) {
           if (r2.s === 200 && r2.j.ok) { alert(r2.j.status === "solicitada" ? "Pedido enviado! O consultório vai confirmar pelo WhatsApp." : "Consulta marcada!"); abaAtual = "consultas"; carregar(); return; }
           ok.disabled = false;
           msg.textContent = { horario_indisponivel: "Esse horário acabou de ser ocupado. Escolha outro.", limite_consultas: "Você já tem 2 consultas marcadas. Para outra, fale com o consultório." }[r2.j.erro] || "Não foi possível agora. Tente de novo.";
@@ -273,7 +283,7 @@ function abaDocumentos() {
   if (!dados.documentos.length) { bd.appendChild(el("div", "Nenhum documento ainda. Receitas, pedidos de exame e atestados enviados pelo consultório aparecem aqui.", "vazio")); return; }
   var box = el("div");
   dados.documentos.forEach(function (doc) {
-    var l = el("div", null, "lin"), t = el("div"); t.appendChild(el("b", doc.titulo)); t.appendChild(el("small", "Enviado em " + new Date(doc.criado_em).toLocaleDateString("pt-BR") + (doc.baixado ? " · já baixado" : "")));
+    var l = el("div", null, "lin"), t = el("div"); t.appendChild(el("b", doc.titulo)); t.appendChild(el("small", "Enviado em " + new Date(doc.criado_em).toLocaleDateString("pt-BR") + (doc.medico ? " · " + doc.medico : "") + (doc.baixado ? " · já baixado" : "")));
     var b = el("button", "Baixar", "mini"); b.onclick = function () { b.disabled = true;
       chamar("documento", { id: doc.id }).then(function (r) { b.disabled = false; if (r.s === 200 && r.j.url) { doc.baixado = true; location.href = r.j.url; } else alert("Não foi possível abrir agora."); })
         .catch(function (e) { b.disabled = false; if (e.message !== "sessao") semRede(); }); };
