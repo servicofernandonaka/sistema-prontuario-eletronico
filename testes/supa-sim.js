@@ -15,7 +15,9 @@ function criarDB(){
       {id:'a6',profissional_id:USER.id,paciente_id:'p1',data:dia(0),hora:'11:00',duracao_min:30,status:'marcada',origem:'manual'}]};
 }
 function filtrar(rows,params){
-  for(const [k,v] of params){
+  for(const [k,v] of params) if(k==='or'){ const conds=v.replace(/^\(|\)$/g,'').split(',').map(c=>{ const i=c.indexOf('.'); return [c.slice(0,i),c.slice(i+1)]; });
+    rows=rows.filter(r=>conds.some(([ck,cv])=>filtrar([r],[[ck,cv]]).length)); }
+  for(const [k,v] of params){ if(k==='or') continue;
     if(['select','order','limit','offset','on_conflict','columns'].includes(k)) continue;
     const m=/^(not\.)?(eq|neq|gt|gte|lt|lte|in|ilike|like|is)\.(.*)$/s.exec(v); if(!m) continue;
     const [,neg,op,val]=m;

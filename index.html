@@ -1152,6 +1152,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
 <div class="overlay" id="m-consulta"><div class="modal" style="max-width:540px">
   <div class="mh"><span>Nova consulta</span><button class="x" data-close>✕</button></div>
   <div class="mb">
+    <div class="field" id="ag-prof-campo" hidden><label>Profissional</label><select id="ag-prof" class="f"></select></div>
     <div id="ag-cad">
       <div class="field"><label>Paciente cadastrado</label><input id="ag-busca" class="f" placeholder="Buscar por nome…" autocomplete="off"></div>
       <div id="ag-resultados" class="ag-resultados"></div>
@@ -2034,6 +2035,22 @@ const OFF=(()=>{
            pendentes:()=>estado.pendentes, apagarTudo, estado };
 })();
 
+// ---------- profissionais da equipe (agenda por profissional) ----------
+let profsEquipe=[];   // [{id, nome}]
+async function carregarProfissionaisEquipe(){
+  const eu={id:usuarioAtual,nome:(profCache&&profCache.nome)||emailAtual||'Eu'};
+  if(papelAtual==='legado'){ profsEquipe=[eu]; return profsEquipe; }
+  try{ const [eq,pf]=await Promise.all([sb.from('pep_equipe').select('user_id,nome,email,papel,ativo').in('papel',['mestre','profissional']).eq('ativo',true),
+      sb.from('pep_profissional').select('user_id,nome')]);
+    if(eq.error){ profsEquipe=ehClinico()?[eu]:[]; return profsEquipe; }
+    const nomes={}; (pf.data||[]).forEach(x=>{ if(x.nome) nomes[x.user_id]=x.nome; });
+    profsEquipe=(eq.data||[]).map(m=>({id:m.user_id,nome:nomes[m.user_id]||m.nome||m.email})).sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'));
+  }catch(e){ profsEquipe=ehClinico()?[eu]:[]; }
+  return profsEquipe; }
+const nomeProfissional=id=>{ const x=profsEquipe.find(p=>p.id===id); return x?x.nome:(id&&id===usuarioAtual?((profCache&&profCache.nome)||''):''); };
+const variosProfs=()=>profsEquipe.length>1;
+let agendaProf=null;   // null = ainda não escolhido; '' = todos
+
 // ---------- agenda de consultas (agenda interna) ----------
 let agendaData=hojeISO();
 let agConsultaPac=null;
@@ -2047,6 +2064,7 @@ function linhaConsulta(a){
     '<div class="ag-hora">'+esc(a.hora||'--:--')+'<small>'+(a.duracao_min||30)+' min</small></div>'+
     '<div class="ag-nm">'+(vinc?'<button class="ba-nome" data-abrir="'+esc(a.paciente_id)+'">'+esc(nm)+'</button>':'<b>'+esc(nm)+'</b>')+
       (a.tipo?' <span class="chip">'+esc(a.tipo)+'</span>':'')+
+      (variosProfs()&&!agendaProf&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+
       (a.origem&&a.origem!=='manual'?' <span class="chip" style="background:#e9f6ff">via '+esc(a.origem)+'</span>':'')+
       ' '+chipPreconsulta(a)+
       (a.telefone?'<div class="muted" style="font-size:12px">'+esc(a.telefone)+'</div>':'')+
@@ -2067,6 +2085,7 @@ async function renderAgendaConsultas(c){
     '<input type="date" class="f" id="ag-data" style="width:auto;padding:7px 10px">'+
     '<button class="btn ghost" id="ag-prox" title="Próximo dia">›</button>'+
     '<button class="btn ghost" id="ag-hoje">Hoje</button>'+
+    '<select class="f" id="ag-de" style="width:auto;padding:7px 10px" title="Agenda de qual profissional" hidden></select>'+
     '<button class="btn primary" id="ag-nova">+ Nova consulta</button></div></div>'+
     '<div id="ag-corpo"><div class="muted">Carregando…</div></div>';
   $('ag-data').value=agendaData;
@@ -2075,11 +2094,18 @@ async function renderAgendaConsultas(c){
   $('ag-hoje').onclick=()=>{ agendaData=hojeISO(); renderMain(); };
   $('ag-data').onchange=()=>{ if($('ag-data').value){ agendaData=$('ag-data').value; renderMain(); } };
   $('ag-nova').onclick=abrirNovaConsulta;
+  if(agendaProf===null) agendaProf=ehClinico()&&papelAtual!=='mestre'?(usuarioAtual||''):'';
+  if(variosProfs()||papelAtual==='secretaria'){ const sd=$('ag-de'); sd.hidden=false;
+    sd.innerHTML='<option value="">Agenda de: todos</option>'+profsEquipe.map(p=>'<option value="'+esc(p.id)+'"'+(p.id===agendaProf?' selected':'')+'>Agenda de: '+esc(p.nome)+'</option>').join('');
+    sd.value=agendaProf||''; sd.onchange=()=>{ agendaProf=sd.value; renderMain(); }; }
+  else agendaProf='';
   const diaTxt=new Date(agendaData+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
   $('ag-sub').textContent=diaTxt.charAt(0).toUpperCase()+diaTxt.slice(1);
   if(!agendaOK){ $('ag-corpo').innerHTML='<div class="empty">Para usar a agenda, rode o agenda_schema.sql no Supabase.</div>'; return; }
   const alvo=agendaData;
-  const {data,error}=await sb.from('pep_agenda').select('*').eq('data',alvo).order('hora',{ascending:true});
+  let qa=sb.from('pep_agenda').select('*').eq('data',alvo).order('hora',{ascending:true});
+  if(agendaProf) qa=qa.or('profissional_id.eq.'+agendaProf+',profissional_id.is.null');
+  const {data,error}=await qa;
   if(tela!=='agconsultas'||pacienteSel||agendaData!==alvo) return;
   const box=$('ag-corpo'); if(!box) return;
   if(error){ box.innerHTML='<div class="empty">Não consegui carregar a agenda: '+esc(error.message)+'</div>'; return; }
@@ -2121,6 +2147,11 @@ function abrirNovaConsulta(){
   $('ag-nome').value=''; $('ag-tel').value='';
   $('ag-cdata').value=agendaData; $('ag-hora').value=''; $('ag-dur').value='30';
   $('ag-tipo').value='Consulta'; $('ag-obs').value='';
+  const pc=$('ag-prof-campo'), ps=$('ag-prof');
+  if(profsEquipe.length>1||papelAtual==='secretaria'){ pc.hidden=false;
+    ps.innerHTML=profsEquipe.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nome)+'</option>').join('');
+    ps.value=agendaProf||(ehClinico()?usuarioAtual:(profsEquipe[0]&&profsEquipe[0].id))||''; }
+  else pc.hidden=true;
   openM('m-consulta');
 }
 let agBuscaT=null;
@@ -2162,6 +2193,7 @@ $('ag-salvar').onclick=async()=>{
   const reg={ data:$('ag-cdata').value, hora:$('ag-hora').value||null, duracao_min:Number($('ag-dur').value)||30,
     tipo:$('ag-tipo').value.trim()||null, observacao:$('ag-obs').value.trim()||null, origem:'manual',
     paciente_id: av?null:agConsultaPac.id, nome: av?$('ag-nome').value.trim():null, telefone: av?($('ag-tel').value.trim()||null):null };
+  if(!$('ag-prof-campo').hidden){ if(!$('ag-prof').value){ toast('Escolha o profissional',true); return; } reg.profissional_id=$('ag-prof').value; }
   const {error}=await sb.from('pep_agenda').insert(reg);
   if(error){ toast(/does not exist|schema cache|PGRST205|42P01/i.test(error.message+' '+(error.code||''))?'Rode o agenda_schema.sql no Supabase':'Erro ao salvar: '+error.message,true); return; }
   closeM('m-consulta'); toast('Consulta marcada ✓');
@@ -2216,7 +2248,7 @@ async function renderPedidos(c){
   let h='<div class="ped-sec">📥 Pedidos aguardando sua aprovação <small>'+(pedidos.length||'nenhum')+'</small></div>';
   h+=pedidos.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+pedidos.map(a=>
     '<div class="ped-row"><div class="ped-q">'+esc(quandoTxt(a))+'<small>'+(a.duracao_min||30)+' min</small></div>'+
-    '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(telDaConsulta(a)?'<div class="muted">'+esc(telDaConsulta(a))+'</div>':'')+
+    '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(variosProfs()&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+(telDaConsulta(a)?'<div class="muted">'+esc(telDaConsulta(a))+'</div>':'')+
       (a.observacao?'<div class="muted">Motivo: '+esc(a.observacao)+'</div>':'')+
       (a.dados_paciente?'<div class="muted">'+esc([a.dados_paciente.nascimento?'nasc. '+dataBRsimples(a.dados_paciente.nascimento):'',a.dados_paciente.cpf?'CPF '+fmtCPF(a.dados_paciente.cpf):'',a.dados_paciente.email||''].filter(Boolean).join(' · '))+'</div>':'')+
       (a.paciente_id?'':'<div class="muted" style="font-size:11.5px">Ao aprovar, o cadastro é criado (ou ligado ao existente).</div>')+'</div>'+
@@ -2226,7 +2258,7 @@ async function renderPedidos(c){
   h+=lembr.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+lembr.map(a=>{
     const tel=telDaConsulta(a), st=STATUS_AG[a.status]||STATUS_AG.marcada;
     return '<div class="ped-row"><div class="ped-q">'+esc(String(a.hora||'--:--').slice(0,5))+'<small>'+(a.duracao_min||30)+' min</small></div>'+
-      '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b> <span class="ag-badge" style="color:'+st.cor+';background:'+st.bg+'">'+st.rot+'</span>'+
+      '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(variosProfs()&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+' <span class="ag-badge" style="color:'+st.cor+';background:'+st.bg+'">'+st.rot+'</span>'+
         ' '+chipPreconsulta(a)+
         (tel?'<div class="muted">'+esc(tel)+'</div>':'<div class="muted">sem telefone cadastrado</div>')+
         (a.lembrado_em?'<div class="ped-ok">✓ lembrete enviado '+esc(new Date(a.lembrado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))+'</div>':'')+'</div>'+
@@ -2236,7 +2268,7 @@ async function renderPedidos(c){
   ligarChipsPC(box,pedidos.concat(lembr));
   box.querySelectorAll('[data-cadastrar]').forEach(b=>b.onclick=()=>cadastrarDaConsulta(pedidos.concat(lembr).find(x=>x.id===b.dataset.cadastrar)));
   const achar=id=>pedidos.concat(lembr).find(x=>x.id===id);
-  const prof=()=>(typeof profCache!=='undefined'&&profCache&&profCache.nome)||'';
+  const prof=a=>(a&&a.profissional_id&&nomeProfissional(a.profissional_id))||(ehClinico()?((profCache&&profCache.nome)||''):'');
   box.querySelectorAll('[data-aprovar]').forEach(b=>b.onclick=async()=>{
     const a=achar(b.dataset.aprovar); b.disabled=true;
     const nomePedido=nomeDaConsulta(a);
@@ -2246,7 +2278,7 @@ async function renderPedidos(c){
     toast('Pedido aprovado ✓'); contarPedidos();
     const tel=telDaConsulta(a);
     if(tel&&confirm('Avisar '+nomeCurto(nomePedido)+' pelo WhatsApp que a consulta foi confirmada?'))
-      abrirWhats(tel,'Olá, '+nomeCurto(nomePedido)+'! Sua consulta'+(prof()?' com '+prof():'')+' está marcada para '+quandoTxt(a,true)+'.'+(link?'\n\nPara ver os detalhes, confirmar, desmarcar ou responder a pré-consulta (2 minutos): '+link:''));
+      abrirWhats(tel,'Olá, '+nomeCurto(nomePedido)+'! Sua consulta'+(prof(a)?' com '+prof(a):'')+' está marcada para '+quandoTxt(a,true)+'.'+(link?'\n\nPara ver os detalhes, confirmar, desmarcar ou responder a pré-consulta (2 minutos): '+link:''));
     renderMain(); });
   box.querySelectorAll('[data-recusar]').forEach(b=>b.onclick=async()=>{
     const a=achar(b.dataset.recusar);
@@ -2264,7 +2296,7 @@ async function renderPedidos(c){
     let link='';
     try{ link=await novoLinkConsulta(a.id,{lembrado_em:new Date().toISOString()}); }
     catch(e){ b.disabled=false; toast(faltaColunaAgenda(e)?'Rode o agenda_publica_schema.sql no Supabase':'Não consegui registrar: '+e.message,true); return; }
-    abrirWhats(tel,'Olá, '+nomeCurto(nomeDaConsulta(a))+'! Lembrete: sua consulta'+(prof()?' com '+prof():'')+' é amanhã, '+quandoTxt(a,true)+'.\n\nPor favor, confirme ou desmarque por este link'+(a.preconsulta_em?'':' e, se puder, responda a pré-consulta (2 minutos)')+': '+link);
+    abrirWhats(tel,'Olá, '+nomeCurto(nomeDaConsulta(a))+'! Lembrete: sua consulta'+(prof(a)?' com '+prof(a):'')+' é amanhã, '+quandoTxt(a,true)+'.\n\nPor favor, confirme ou desmarque por este link'+(a.preconsulta_em?'':' e, se puder, responda a pré-consulta (2 minutos)')+': '+link);
     renderMain(); });
 }
 
@@ -2960,7 +2992,7 @@ async function enter(session){
   iniciarBloqueio();
   const v=$('versao'); if(v) v.textContent='versão '+VERSAO;
   carregarAnalitos();
-  setTimeout(()=>{ OFF.enviarFila(); OFF.preparar(); },1500); await sondarColunas(); await carregarPacientes(); renderMain(); await carregarProf(); await carregarUnidades(); carregarAlertas();
+  setTimeout(()=>{ OFF.enviarFila(); OFF.preparar(); },1500); await sondarColunas(); await carregarPacientes(); renderMain(); await carregarProf(); await carregarProfissionaisEquipe(); await carregarUnidades(); carregarAlertas();
   statusBackup();
   { const u=ultimoBackup(), d=diasDesde(u);
     if(papelAtual!=='secretaria'&&pacientes.length&&(!u||d>7)) setTimeout(()=>toast(u?'Seu último backup foi '+haQuanto(d)+'. Faça um em "Backup dos dados".':'Você ainda não fez backup neste aparelho. Use "Backup dos dados".',true),2500); }
@@ -4467,7 +4499,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-02.4 · pré-consulta protegida';
+const VERSAO='2026-12-02.5 · agenda por profissional';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
@@ -7909,7 +7941,7 @@ window.renderHome=function(c){
     const tl=home.querySelector('#hm-tl'), sub=home.querySelector('#hm-sub');
     const vivo=()=>document.body.contains(home);
     let ag=[]; let okAg=false;
-    try{ if(typeof agendaOK!=='undefined'&&agendaOK){ const {data,error}=await sb.from('pep_agenda').select('*').eq('data',hojeISO()).order('hora',{ascending:true}); if(!error){ ag=data||[]; okAg=true; } } }catch(e){}
+    try{ if(typeof agendaOK!=='undefined'&&agendaOK){ let qh=sb.from('pep_agenda').select('*').eq('data',hojeISO()).order('hora',{ascending:true}); if(typeof ehClinico==='function'&&ehClinico()&&papelAtual!=='legado'&&usuarioAtual) qh=qh.or('profissional_id.eq.'+usuarioAtual+',profissional_id.is.null'); const {data,error}=await qh; if(!error){ ag=data||[]; okAg=true; } } }catch(e){}
     if(!vivo()) return;
     const ativas=ag.filter(a=>a.status!=='cancelada'), feitas=ativas.filter(a=>a.status==='atendida').length, falta=ativas.filter(a=>a.status!=='atendida'&&a.status!=='faltou').length;
     if(okAg){ contar(home.querySelector('#st-hoje'),ativas.length); contar(home.querySelector('#st-ok'),feitas); contar(home.querySelector('#st-falta'),falta); }
