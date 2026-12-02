@@ -471,6 +471,15 @@
   .mx-col dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 8px}.mx-col dt{color:var(--muted)}.mx-col dd{margin:0;word-break:break-word}
   .mx-col .fica{font-size:11.5px;font-weight:700;color:#17995c}.mx-col:not(.on) .fica{color:#c62828}
   @media (max-width:640px){ .mx-cmp{grid-template-columns:1fr} }
+  body[data-papel="secretaria"] .so-clinico{display:none!important}
+  body:not([data-papel="mestre"]) .so-mestre{display:none!important}
+  .eq-row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+  .eq-row:last-child{border-bottom:0}.eq-row .nm{flex:1;min-width:180px}.eq-row .nm small{display:block;color:var(--muted);font-size:12.5px}
+  .eq-row select{width:auto;padding:6px 8px;font-size:13px}
+  .eq-papel{font-size:11.5px;font-weight:700;padding:3px 9px;border-radius:20px;background:#eef2f7;color:#5e7490}
+  .eq-papel.mestre{background:#efe9ff;color:#6a4bd8}.eq-papel.profissional{background:#e6f1fb;color:#0a6fbd}.eq-papel.secretaria{background:#e6f7ef;color:#17995c}
+  .sec-dados{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 18px;font-size:14px}
+  .sec-dados dt{font-size:12px;color:var(--muted);font-weight:600}.sec-dados dd{margin:0 0 4px}
   .pt-st{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:13.5px}
   .pt-acs{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
   .pt-log{margin-top:10px;max-height:260px;overflow:auto;border-top:1px solid var(--line)}
@@ -985,21 +994,22 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <button class="btn primary block" id="btn-novo-pac">+ Novo paciente</button>
     <button class="btn ghost block" id="btn-agconsultas">Agenda de consultas</button>
     <button class="btn ghost block" id="btn-pedidos">Pedidos e lembretes <span class="ped-n" id="ped-n" hidden></span></button>
-    <button class="btn ghost block" id="btn-agonline">Agendamento online</button>
-    <button class="btn ghost block" id="btn-painel">Painel da unidade</button>
-    <div style="display:flex;gap:6px"><button class="btn ghost block" id="btn-agenda" style="flex:1">Retornos</button><button class="btn ghost block" id="btn-busca" style="flex:1">Busca ativa</button></div>
+    <button class="btn ghost block so-clinico" id="btn-agonline">Agendamento online</button>
+    <button class="btn ghost block so-clinico" id="btn-painel">Painel da unidade</button>
+    <div style="display:flex;gap:6px" class="so-clinico"><button class="btn ghost block" id="btn-agenda" style="flex:1">Retornos</button><button class="btn ghost block" id="btn-busca" style="flex:1">Busca ativa</button></div>
     <div class="side-list" id="pac-list"></div>
     <div class="side-foot">
-      <details class="side-grp"><summary>Impressão e assinatura</summary><div class="grp-body">
+      <details class="side-grp so-clinico"><summary>Impressão e assinatura</summary><div class="grp-body">
         <button class="btn ghost" id="btn-prof">Dados para impressão</button>
         <button class="btn ghost" id="btn-assinatura">Assinatura digital (A1)</button>
       </div></details>
       <details class="side-grp"><summary>Backup e segurança</summary><div class="grp-body">
-        <button class="btn ghost" id="btn-backup">Backup dos dados</button>
+        <button class="btn ghost so-mestre" id="btn-equipe">Equipe e papéis</button>
+        <button class="btn ghost so-clinico" id="btn-backup">Backup dos dados</button>
         <div class="muted" id="backup-status" style="padding:0 4px;font-size:11px"></div>
         <button class="btn ghost" id="btn-seguranca">Segurança e acessos</button>
       </div></details>
-      <details class="side-grp"><summary>Importar tabelas</summary><div class="grp-body">
+      <details class="side-grp so-clinico"><summary>Importar tabelas</summary><div class="grp-body">
         <button class="btn ghost" id="btn-sigtap" title="TUSS 22 da ANS (.csv), o mapeamento TUSS x SIGTAP (.csv), ou o pacote da SIGTAP (.zip)">Importar tabela de exames</button>
         <input type="file" id="sigtap-file" accept=".zip,.csv,.txt,.xlsx,.xls" class="hidden">
         <button class="btn ghost" id="btn-cid10" title="Aceita o CID10CSV.zip do DATASUS, um .csv de dentro dele, ou o próprio pacote da SIGTAP (tb_cid.txt)">Importar CID-10</button>
@@ -2043,7 +2053,7 @@ function linhaConsulta(a){
       (a.observacao?'<div class="muted" style="font-size:12px">'+esc(a.observacao)+'</div>':'')+'</div>'+
     '<div class="ag-badge" style="color:'+st.cor+';background:'+st.bg+'">'+st.rot+'</div>'+
     '<div class="ag-ac">'+
-      (vinc&&!cancel?'<button class="btn ghost sm" data-atend="'+esc(a.paciente_id)+'">Atender</button>':'')+
+      (vinc&&!cancel&&ehClinico()?'<button class="btn ghost sm" data-atend="'+esc(a.paciente_id)+'">Atender</button>':'')+
       (!vinc&&!cancel?'<button class="btn ghost sm" data-vinc="'+esc(a.id)+'">Vincular</button>':'')+
       '<select class="f ag-status" data-st="'+esc(a.id)+'" style="width:auto;padding:5px 8px;font-size:12px">'+
         Object.keys(STATUS_AG).map(k=>'<option value="'+k+'"'+(k===a.status?' selected':'')+'>'+STATUS_AG[k].rot+'</option>').join('')+'</select>'+
@@ -2489,6 +2499,7 @@ function textoPreconsulta(pc,em){
   escoresPC(pc).forEach(e=>l.push('- '+e.t+': '+e.v+'/6'+(e.pos?' (rastreio positivo; considerar '+(e.t==='PHQ-2'?'PHQ-9':'GAD-7')+')':'')));
   return l.join('\n'); }
 function chipPreconsulta(a){
+  if(!ehClinico()) return '';
   if(a.preconsulta_em&&a.preconsulta) return '<button type="button" class="pc-chip" data-pc="'+esc(a.id)+'" title="Ver as respostas">📝 pré-consulta'+(escoresPC(a.preconsulta).some(e=>e.pos)?' ⚠️':'')+'</button>';
   return ''; }
 let pcAtual=null;
@@ -2584,6 +2595,66 @@ async function renderCardPortal(card,p){
     if(tel) window.open('https://wa.me/'+tel+'?text='+encodeURIComponent(txt),'_blank','noopener');
     else navigator.clipboard&&navigator.clipboard.writeText(txt).then(()=>toast('Mensagem com o link copiada'),()=>{});
     renderCardPortal(card,p); };
+}
+
+// ---------- ficha resumida da secretária (sem nada clínico) ----------
+async function renderFichaSecretaria(c,p){
+  const ini=(p.nome||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase();
+  const head=el('div','phead');
+  head.innerHTML='<div class="avatar">'+esc(ini)+'</div><div><div class="nm">'+esc(p.nome)+'</div><div class="mt">'+[p.sexo,p.data_nascimento?idade(p.data_nascimento):''].filter(Boolean).map(esc).join(' · ')+'</div></div><div class="sp"></div>';
+  const bEdit=el('button','btn ghost','Editar cadastro'); bEdit.onclick=()=>abrirModalPaciente(p); head.appendChild(bEdit);
+  const bMarcar=el('button','btn primary','+ Marcar consulta'); bMarcar.onclick=()=>{ abrirNovaConsulta(); agConsultaPac={id:p.id,nome:p.nome}; $('ag-selecionado').innerHTML='Selecionado: <b>'+esc(p.nome)+'</b>'; }; head.appendChild(bMarcar);
+  c.appendChild(head);
+  const campos=[['Nascimento',p.data_nascimento?dataBRsimples(p.data_nascimento):''],['CPF',p.cpf],['CNS',p.cns],['Celular',p.telefone?formatarTel(p.telefone):''],['E-mail',p.email],['Nome da mãe',p.nome_mae],['Endereço',p.endereco]];
+  const cd=el('div','card'); cd.style.marginBottom='16px';
+  cd.innerHTML='<div class="ch">Dados do cadastro</div><div class="cb"><dl class="sec-dados">'+campos.map(([k,v])=>'<div><dt>'+k+'</dt><dd>'+(v?esc(v):'<span class="muted">—</span>')+'</dd></div>').join('')+'</dl></div>';
+  c.appendChild(cd);
+  const ca=el('div','card'); ca.innerHTML='<div class="ch">Consultas</div><div class="cb" id="sec-cons"><div class="muted">Carregando…</div></div>'; c.appendChild(ca);
+  if(!agendaOK){ $('sec-cons').innerHTML='<div class="muted">Agenda não ativada.</div>'; return; }
+  const {data}=await sb.from('pep_agenda').select('id,data,hora,status,tipo').eq('paciente_id',p.id).order('data',{ascending:false}).limit(20);
+  const box=document.getElementById('sec-cons'); if(!box) return;
+  const l=data||[]; box.innerHTML=l.length?l.map(a=>{ const st=STATUS_AG[a.status]||STATUS_AG.marcada;
+    return '<div class="lin"><span><b>'+esc(dataBRsimples(a.data))+(a.hora?' · '+esc(String(a.hora).slice(0,5)):'')+'</b>'+(a.tipo?' <span class="muted">'+esc(a.tipo)+'</span>':'')+'</span><span class="ag-badge" style="margin-left:auto;color:'+st.cor+';background:'+st.bg+'">'+st.rot+'</span></div>'; }).join('')
+    :'<div class="muted">Nenhuma consulta registrada.</div>';
+  c.insertAdjacentHTML('beforeend','<div class="muted" style="font-size:12.5px;margin-top:12px">Você está como <b>secretária</b>: o prontuário clínico deste paciente fica visível só para os profissionais.</div>');
+}
+
+// ---------- equipe e papéis (só o mestre) ----------
+const PAPEIS={mestre:'Mestre',profissional:'Profissional',secretaria:'Secretária'};
+async function renderEquipe(c){
+  c.innerHTML='<div class="phead"><div><div class="nm">Equipe e papéis</div><div class="mt">Quem pode entrar no PEP e o que cada um vê</div></div></div><div id="eq-corpo"><div class="muted">Carregando…</div></div>';
+  if(papelAtual==='legado'){ $('eq-corpo').innerHTML='<div class="empty">Para usar a equipe, rode o <b>equipe_schema.sql</b> no Supabase.</div>'; return; }
+  if(!ehMestre()){ $('eq-corpo').innerHTML='<div class="empty">Só o mestre gerencia a equipe.</div>'; return; }
+  const {data,error}=await sb.from('pep_equipe').select('user_id,email,nome,papel,ativo,criado_em').order('papel').order('email');
+  const box=$('eq-corpo'); if(!box||tela!=='equipe') return;
+  if(error){ box.innerHTML='<div class="empty">Não consegui carregar: '+esc(error.message)+'</div>'; return; }
+  const eu=(await sb.auth.getUser()).data.user;
+  box.innerHTML=
+    '<div class="card" style="margin-bottom:14px"><div class="cb" style="font-size:13.5px;line-height:1.55">'+
+      '<div><b>Mestre</b>: tudo, gerencia a equipe, edita e apaga cadastros.</div><div><b>Profissional</b>: prontuário completo de todos; escreve só nos próprios atendimentos.</div>'+
+      '<div><b>Secretária</b>: agenda, pedidos e cadastro; não vê nada clínico.</div></div></div>'+
+    '<div class="card"><div class="cb" style="gap:0;padding:0">'+(data||[]).map(m=>{ const souEu=eu&&m.user_id===eu.id;
+      return '<div class="eq-row"><div class="nm"><b>'+esc(m.nome||m.email)+'</b>'+(souEu?' <span class="muted">(você)</span>':'')+'<small>'+esc(m.email)+'</small></div>'+
+        '<span class="eq-papel '+esc(m.papel)+'">'+esc(PAPEIS[m.papel]||m.papel)+'</span>'+(m.ativo?'':' <span class="eq-papel">desativado</span>')+
+        (souEu?'':'<select class="f" data-eqp="'+esc(m.email)+'">'+Object.keys(PAPEIS).map(k=>'<option value="'+k+'"'+(k===m.papel?' selected':'')+'>'+PAPEIS[k]+'</option>').join('')+'</select>'+
+          '<button class="btn ghost sm" data-eqa="'+esc(m.email)+'" data-ativo="'+(m.ativo?'1':'0')+'">'+(m.ativo?'Desativar':'Reativar')+'</button>')+'</div>'; }).join('')+'</div></div>'+
+    '<div class="ped-sec">➕ Adicionar à equipe</div><div class="card"><div class="cb">'+
+      '<div class="muted" style="font-size:13px;margin-bottom:8px">1) Crie a conta em <b>Supabase → Authentication → Users → Add user</b> (e-mail e senha; marque "Auto Confirm User"). Para quem entra com Google, use o mesmo e-mail do Google. 2) Depois inclua aqui:</div>'+
+      '<div class="ao-grid"><div class="field"><label>E-mail da conta</label><input class="f" id="eq-email" type="email" placeholder="nome@exemplo.com"></div>'+
+      '<div class="field"><label>Nome</label><input class="f" id="eq-nome" placeholder="Ana (recepção)"></div>'+
+      '<div class="field"><label>Papel</label><select class="f" id="eq-papel"><option value="secretaria">Secretária</option><option value="profissional">Profissional</option><option value="mestre">Mestre</option></select></div></div>'+
+      '<button class="btn primary" id="eq-add">Incluir na equipe</button></div></div>';
+  const salvar=async(email,papel,ativo,nome)=>{ const {error:e}=await sb.rpc('pep_equipe_salvar',{p_email:email,p_papel:papel,p_nome:nome||null,p_ativo:ativo});
+    if(e){ toast(e.message,true); return false; } registrarAcesso('equipe',null,email+': '+(PAPEIS[papel]||papel)+(ativo?'':' (desativado)')); return true; };
+  const linha=email=>(data||[]).find(x=>x.email===email);
+  box.querySelectorAll('[data-eqp]').forEach(sel=>sel.onchange=async()=>{ const m=linha(sel.dataset.eqp);
+    if(sel.value==='mestre'&&!confirm('Dar papel de MESTRE para '+m.email+'? Ele poderá gerenciar a equipe e apagar cadastros.')){ sel.value=m.papel; return; }
+    if(await salvar(m.email,sel.value,m.ativo)){ toast('Papel atualizado ✓'); renderMain(); } else sel.value=m.papel; });
+  box.querySelectorAll('[data-eqa]').forEach(b=>b.onclick=async()=>{ const m=linha(b.dataset.eqa), ativar=b.dataset.ativo!=='1';
+    if(!ativar&&!confirm('Desativar '+m.email+'? Ele perde o acesso na hora.')) return;
+    if(await salvar(m.email,m.papel,ativar)){ toast(ativar?'Reativado ✓':'Desativado ✓'); renderMain(); } });
+  $('eq-add').onclick=async()=>{ const em=$('eq-email').value.trim(); if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)){ toast('Digite o e-mail da conta',true); return; }
+    if(await salvar(em,$('eq-papel').value,true,$('eq-nome').value.trim())){ toast('Incluído na equipe ✓'); renderMain(); } };
 }
 
 // ---------- recibo de honorários e declaração de comparecimento ----------
@@ -2831,7 +2902,28 @@ async function carregarAlertas(){
   renderAvisosRx();
 }
 let emailAtual=null, authProvider='email';
+// ---------- papel na equipe (mestre / profissional / secretaria) ----------
+// 'legado' = o banco ainda não tem a tabela da equipe (equipe_schema.sql não rodado): tudo funciona como antes
+let papelAtual='legado';
+const ehClinico=()=>papelAtual!=='secretaria';
+const ehMestre=()=>papelAtual==='mestre'||papelAtual==='legado';
+async function carregarPapel(){
+  let p='legado';
+  try{ const {data,error}=await sb.rpc('pep_papel');
+    if(!error) p=data||null;
+    else if(!(error.code==='PGRST202'||/could not find the function|does not exist/i.test(error.message||''))){
+      try{ p=localStorage.getItem('pep_papel')||'legado'; }catch(e){} } }   // sem rede: usa o último papel conhecido
+  catch(e){ try{ p=localStorage.getItem('pep_papel')||'legado'; }catch(e2){} }
+  papelAtual=p; document.body.dataset.papel=p||'nenhum';
+  try{ if(p) localStorage.setItem('pep_papel',p); else localStorage.removeItem('pep_papel'); }catch(e){}
+  return p; }
+
 async function enter(session){
+  const papel=await carregarPapel();
+  if(!papel){
+    usuarioAtual=null; try{ localStorage.setItem('pep_porta','prof'); }catch(e){} show('login');
+    const cfg=$('cfg'); if(cfg){ cfg.classList.remove('hidden'); cfg.textContent='A conta '+(session.user.email||'')+' ainda não foi liberada na equipe. Peça ao responsável para incluí-la em "Equipe e papéis".'; }
+    sb.auth.signOut().catch(()=>{}); return; }
   show('app');
   emailAtual=session.user.email||null;
   authProvider=(session.user.app_metadata&&session.user.app_metadata.provider)||'email';
@@ -2841,7 +2933,7 @@ async function enter(session){
   setTimeout(()=>{ OFF.enviarFila(); OFF.preparar(); },1500); await sondarColunas(); await carregarPacientes(); renderMain(); await carregarProf(); await carregarUnidades(); carregarAlertas();
   statusBackup();
   { const u=ultimoBackup(), d=diasDesde(u);
-    if(pacientes.length&&(!u||d>7)) setTimeout(()=>toast(u?'Seu último backup foi '+haQuanto(d)+'. Faça um em "Backup dos dados".':'Você ainda não fez backup neste aparelho. Use "Backup dos dados".',true),2500); }
+    if(papelAtual!=='secretaria'&&pacientes.length&&(!u||d>7)) setTimeout(()=>toast(u?'Seu último backup foi '+haQuanto(d)+'. Faça um em "Backup dos dados".':'Você ainda não fez backup neste aparelho. Use "Backup dos dados".',true),2500); }
   const d=dadosProf();
   $('who').innerHTML='<b>'+esc(d.nome||session.user.email||'Profissional')+'</b>'+(d.especialidade?' · '+esc(d.especialidade):'');
   registrarAcesso('login');
@@ -2966,6 +3058,7 @@ $('btn-novo-pac').onclick=()=> abrirModalPaciente(null);
 $('btn-busca').onclick=()=>abrirTela('busca');
 $('btn-agconsultas').onclick=()=>abrirTela('agconsultas');
 $('btn-pedidos').onclick=()=>abrirTela('pedidos');
+$('btn-equipe').onclick=()=>abrirTela('equipe');
 $('btn-agonline').onclick=()=>abrirTela('agonline');
 $('btn-agenda').onclick=()=>abrirTela('agenda');
 $('btn-painel').onclick=()=>abrirTela('painel');
@@ -3223,6 +3316,8 @@ function renderMain(){
   if(!pacienteSel&&tela==='painel') return renderPainel(c);
   if(!pacienteSel&&tela==='backup') return renderBackup(c);
   if(!pacienteSel&&tela==='seguranca') return renderSeguranca(c);
+  if(!pacienteSel&&tela==='equipe') return renderEquipe(c);
+  if(papelAtual==='secretaria'&&!pacienteSel&&['agenda','busca','painel','agonline','backup'].includes(tela)){ tela=null; }
   if(!pacienteSel){ if(typeof renderHome==='function') return renderHome(c); c.appendChild(el('div','empty','Selecione um paciente na lista, ou clique em <b>+ Novo paciente</b>.')); return; }
   if(atendAtual){ (atendAtual.id && !atendAtual.editando)?renderAtendimentoSalvo(c):renderAtendimento(c); return; }
   renderFichaPaciente(c);
@@ -3230,13 +3325,14 @@ function renderMain(){
 
 async function renderFichaPaciente(c){
   const p=pacienteSel;
+  if(papelAtual==='secretaria') return renderFichaSecretaria(c,p);
   const head=el('div','phead');
   const ini=(p.nome||'?').trim().split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase();
   head.innerHTML='<div class="avatar">'+esc(ini)+'</div><div><div class="nm">'+esc(p.nome)+'</div>'+
     '<div class="mt">'+[p.sexo,idade(p.data_nascimento),p.cpf?('CPF '+p.cpf):'',p.telefone||''].filter(Boolean).map(esc).join(' · ')+'</div></div>'+
     '<div class="sp"></div>';
   const bEdit=el('button','btn ghost','Editar'); bEdit.onclick=()=>abrirModalPaciente(p); head.appendChild(bEdit);
-  const bJunta=el('button','btn ghost','Juntar duplicado'); bJunta.title='Este paciente tem outro cadastro? Junte os dois em um só'; bJunta.onclick=()=>abrirMesclar(p); head.appendChild(bJunta);
+  if(ehMestre()){ const bJunta=el('button','btn ghost','Juntar duplicado'); bJunta.title='Este paciente tem outro cadastro? Junte os dois em um só'; bJunta.onclick=()=>abrirMesclar(p); head.appendChild(bJunta); }
   const bOri=el('button','btn ghost','Orientações'); bOri.title='Folha de orientação para o paciente levar'; bOri.onclick=abrirOrientacoes; head.appendChild(bOri);
   const bPront=el('button','btn ghost','Prontuário (PDF)'); bPront.onclick=async()=>{ const d=await docProntuario(); if(d) baixarPDF(d); }; head.appendChild(bPront);
   const bRecibo=el('button','btn ghost','Recibo / declaração'); bRecibo.onclick=abrirRecibo; head.appendChild(bRecibo);
@@ -3395,7 +3491,9 @@ let profCache={nome:'',crm:'',uf_crm:'',especialidade:'',unidade:'',rqe:'',unida
 function dadosProf(){ return profCache; }
 function lerProfLocal(){ try{ return JSON.parse(localStorage.getItem('pep_prof')||'{}'); }catch(e){ return {}; } }
 async function carregarProf(){
-  const {data,error}=await sb.from('pep_profissional').select('*').maybeSingle();
+  // filtra pelo próprio usuário: com a equipe, todos leem os dados de todos os profissionais (nomes na agenda e nos recibos)
+  let uid=usuarioAtual; if(!uid){ try{ uid=(await sb.auth.getUser()).data.user.id; }catch(e){} }
+  const {data,error}=await sb.from('pep_profissional').select('*').eq('user_id',uid).maybeSingle();
   if(error){ if(/does not exist|schema cache/i.test(error.message||'')) toast('Rode o profissional_schema.sql no Supabase',true);
              profCache=Object.assign(profCache,lerProfLocal()); return; }
   if(data){ profCache=Object.assign(profCache,data); return; }
@@ -4338,7 +4436,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-11-30.2 · cadastro ao aprovar';
+const VERSAO='2026-12-02.1 · equipe e papéis';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
@@ -4492,6 +4590,11 @@ async function renderAtendimentoSalvo(c){
     atendAtual={id:a.id,editando:true,dados:a}; renderMain();
   };
   acoes.insertBefore(bEd,acoes.firstChild);
+  // atendimento de outro profissional: só leitura (e sem reimprimir documentos com o nome/CRM de quem está logado)
+  if(a.profissional_id&&usuarioAtual&&a.profissional_id!==usuarioAtual){
+    acoes.innerHTML=''; const aviso=el('div','muted','Atendimento de outro profissional · somente leitura'); aviso.style.fontSize='13px'; acoes.appendChild(aviso);
+    sb.from('pep_profissional').select('nome,crm,uf_crm').eq('user_id',a.profissional_id).maybeSingle().then(({data:pf})=>{
+      if(pf&&pf.nome) aviso.textContent='Registrado por '+pf.nome+(pf.crm?' (CRM '+pf.crm+(pf.uf_crm?'/'+pf.uf_crm:'')+')':'')+' · somente leitura'; }).catch(()=>{}); }
   if(acoes.children.length) box.appendChild(acoes);
 }
 
@@ -7729,8 +7832,8 @@ window.renderHome=function(c){
      '<div class="panel"><h3>⚡ Atalhos</h3><div class="acoes">'+
         '<button class="acao" data-a="novo"><span class="e">➕</span>Novo paciente<small>Cadastro rápido</small></button>'+
         '<button class="acao" data-a="agenda"><span class="e">🗓️</span>Agenda<small>Consultas do dia</small></button>'+
-        '<button class="acao" data-a="retornos"><span class="e">🔁</span>Retornos<small>Quem precisa voltar</small></button>'+
-        '<button class="acao" data-a="painel"><span class="e">📈</span>Painel da unidade<small>Indicadores</small></button>'+
+        '<button class="acao so-clinico" data-a="retornos"><span class="e">🔁</span>Retornos<small>Quem precisa voltar</small></button>'+
+        '<button class="acao so-clinico" data-a="painel"><span class="e">📈</span>Painel da unidade<small>Indicadores</small></button>'+
      '</div></div>'+
    '</div>'+
    '<div class="panel" id="hm-recpanel" hidden><h3>🕘 Vistos por último <small>neste aparelho</small></h3><div class="recentes" id="hm-rec"></div></div>'+
@@ -7807,6 +7910,7 @@ function acoesBase(){
   return [
     {e:'➕',t:'Novo paciente',s:'Cadastrar um paciente',f:clk('#btn-novo-pac')},
     {e:'🗓️',t:'Agenda de consultas',s:'Consultas do dia',f:clk('#btn-agconsultas')},
+    ...(ehMestre()?[{e:'👥',t:'Equipe e papéis',s:'Quem acessa o sistema e com qual papel',f:clk('#btn-equipe')}]:[]),
     {e:'🌐',t:'Agendamento online',s:'Dias, horários, link e QR para o paciente marcar',f:clk('#btn-agonline')},
     {e:'📥',t:'Pedidos e lembretes',s:'Aprovar pedidos online e avisar quem vem amanhã',f:clk('#btn-pedidos')},
     {e:'🔁',t:'Retornos',s:'Quem precisa voltar',f:clk('#btn-agenda')},
@@ -7820,7 +7924,8 @@ function acoesBase(){
 }
 function desenhar(){
   const v=sem(paleta.querySelector('#cmdk-q').value).trim(), box=paleta.querySelector('#cmdk-l'); itens=[];
-  const acs=acoesBase().filter(a=>!v||sem(a.t+' '+a.s).includes(v));
+  const SO_CLINICO=['Agendamento online','Retornos','Busca ativa','Painel da unidade','Dados para impressão','Backup dos dados'];
+  const acs=acoesBase().filter(a=>(typeof papelAtual==='undefined'||papelAtual!=='secretaria'||!SO_CLINICO.includes(a.t))&&(!v||sem(a.t+' '+a.s).includes(v)));
   const lista=(typeof pacientes!=='undefined'&&pacientes)||[]; const num=v.replace(/\D/g,'');
   let pcs=v?lista.filter(p=>sem(p.nome).includes(v)||(num.length>=3&&[p.cpf,p.cns,p.telefone].some(x=>String(x||'').replace(/\D/g,'').includes(num)))):
             lerRec().map(id=>lista.find(p=>p.id===id)).filter(Boolean);

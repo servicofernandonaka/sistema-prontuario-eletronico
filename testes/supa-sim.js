@@ -47,6 +47,12 @@ async function instalar(page,{db=criarDB(),log=[]}={}){
       if(b.acao==='horarios') return J(200,{ok:true,dias:{[dia(1)]:['08:00','08:30','09:00','09:30'],[dia(2)]:['14:00']}});
       return J(200,{ok:true}); }
     const m=/^\/rest\/v1\/(rpc\/)?([^/?]+)/.exec(url.pathname); if(!m) return J(404,{});
+    if(m[1]&&m[2]==='pep_papel'){ if(db._papel===undefined) return J(404,{code:'PGRST202',message:'Could not find the function public.pep_papel without parameters'}); return J(200,db._papel); }
+    if(m[1]&&m[2]==='pep_equipe_salvar'){ const b=JSON.parse(req.postData()||'{}'); log.push({rpc:m[2],b}); db.pep_equipe=db.pep_equipe||[];
+      if(db._papel!=='mestre') return J(400,{code:'P0001',message:'Só o mestre pode alterar a equipe.'});
+      const e=String(b.p_email).toLowerCase().trim(); if(!(db._contas||[]).includes(e)) return J(400,{code:'P0001',message:'Não existe conta com o e-mail '+e+'.'});
+      let r=db.pep_equipe.find(x=>x.email===e); if(!r){ r={user_id:'u-'+e,email:e,criado_em:new Date().toISOString()}; db.pep_equipe.push(r); }
+      Object.assign(r,{papel:b.p_papel,ativo:b.p_ativo!==false},b.p_nome?{nome:b.p_nome}:{}); return J(200,{ok:true}); }
     if(m[1]&&m[2]==='pep_mesclar_pacientes'){ const b=JSON.parse(req.postData()||'{}'); log.push({rpc:m[2],b});
       const A=db.pep_pacientes.find(x=>x.id===b.p_manter), B=db.pep_pacientes.find(x=>x.id===b.p_remover);
       if(!A||!B||A===B) return J(400,{code:'P0001',message:'Cadastro não encontrado (ou sem permissão).'});
