@@ -2084,6 +2084,7 @@ async function renderAgendaConsultas(c){
   const box=$('ag-corpo'); if(!box) return;
   if(error){ box.innerHTML='<div class="empty">Não consegui carregar a agenda: '+esc(error.message)+'</div>'; return; }
   const lista=data||[];
+  await completarPreconsultas(lista);
   const ativas=lista.filter(x=>x.status!=='cancelada').length;
   if(!lista.length){ box.innerHTML='<div class="empty">Nenhuma consulta neste dia. Use "+ Nova consulta" para marcar.</div>'; return; }
   box.innerHTML='<div class="muted" style="margin:0 0 8px">'+ativas+' consulta(s) neste dia'+(lista.length>ativas?' · '+(lista.length-ativas)+' cancelada(s)':'')+'</div>'+
@@ -2210,6 +2211,7 @@ async function renderPedidos(c){
   const err=pd.error||lb.error;
   if(err){ box.innerHTML='<div class="empty">'+(faltaColunaAgenda(err)?'Rode o agenda_publica_schema.sql no Supabase para ativar os pedidos e lembretes.':'Não consegui carregar: '+esc(err.message))+'</div>'; return; }
   const pedidos=pd.data||[], lembr=lb.data||[];
+  await completarPreconsultas(pedidos.concat(lembr));
   const nAmanha=new Date(amanha+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'2-digit'});
   let h='<div class="ped-sec">📥 Pedidos aguardando sua aprovação <small>'+(pedidos.length||'nenhum')+'</small></div>';
   h+=pedidos.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+pedidos.map(a=>
@@ -2519,6 +2521,12 @@ function textoPreconsulta(pc,em){
   PC_CAMPOS.forEach(([k,t])=>{ if(pc[k]) l.push('- '+t+': '+pc[k]); });
   escoresPC(pc).forEach(e=>l.push('- '+e.t+': '+e.v+'/6'+(e.pos?' (rastreio positivo; considerar '+(e.t==='PHQ-2'?'PHQ-9':'GAD-7')+')':'')));
   return l.join('\n'); }
+// as respostas ficam em pep_preconsultas (só profissionais); a agenda guarda só a data (preconsulta_em)
+async function completarPreconsultas(lista){
+  if(!ehClinico()||!lista||!lista.length) return;
+  const ids=lista.filter(a=>a.preconsulta_em&&!a.preconsulta).map(a=>a.id); if(!ids.length) return;
+  try{ const {data,error}=await sb.from('pep_preconsultas').select('agenda_id,respostas').in('agenda_id',ids); if(error) return;
+    const m={}; (data||[]).forEach(r=>{ m[r.agenda_id]=r.respostas; }); lista.forEach(a=>{ if(m[a.id]) a.preconsulta=m[a.id]; }); }catch(e){} }
 function chipPreconsulta(a){
   if(!ehClinico()) return '';
   if(a.preconsulta_em&&a.preconsulta) return '<button type="button" class="pc-chip" data-pc="'+esc(a.id)+'" title="Ver as respostas">📝 pré-consulta'+(escoresPC(a.preconsulta).some(e=>e.pos)?' ⚠️':'')+'</button>';
@@ -2544,9 +2552,10 @@ async function botaoPreconsultaAtendimento(head,p){
   if(!agendaOK||!p||!p.id) return;
   const {data,error}=await sb.from('pep_agenda').select('*').eq('paciente_id',p.id).not('preconsulta_em','is',null).gte('data',addDiasISO(hojeISO(),-2)).lte('data',addDiasISO(hojeISO(),2)).order('data').limit(5);
   if(error||!data||!data.length) return;
+  await completarPreconsultas(data); if(!data.some(x=>x.preconsulta)) return;
   head=document.querySelector('#main-content .phead');
   if(!head||!pacienteSel||pacienteSel.id!==p.id||!document.getElementById('f-s')||document.getElementById('btn-pc-at')) return;
-  const hj=hojeISO(), a=data.find(x=>x.data===hj)||data[0];
+  const comPc=data.filter(x=>x.preconsulta), hj=hojeISO(), a=comPc.find(x=>x.data===hj)||comPc[0];
   const b=el('button','btn ghost','📝 Pré-consulta'+(escoresPC(a.preconsulta||{}).some(e=>e.pos)?' ⚠️':'')); b.id='btn-pc-at'; b.title='Respostas que o paciente enviou antes da consulta';
   b.onclick=()=>abrirPreconsulta(a); const ref=head.querySelector('.btn-calcmed'); if(ref&&ref.parentNode) ref.parentNode.insertBefore(b,ref); else head.appendChild(b);
 }
@@ -4458,7 +4467,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-02.3 · apagar cadastro';
+const VERSAO='2026-12-02.4 · pré-consulta protegida';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);

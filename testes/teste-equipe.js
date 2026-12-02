@@ -28,6 +28,9 @@ async function abrir(b,papel,extra){ const ctx=await b.newContext({serviceWorker
   await t.pg.screenshot({path:path.join(os.tmpdir(),'ficha-secretaria.png')});
   await t.pg.click('#btn-agconsultas'); await t.pg.click('#ag-hoje'); await t.pg.waitForTimeout(700);
   ok(!(await t.pg.isVisible('[data-atend]')),'secretária: sem botão Atender na agenda');
+  t.db.pep_agenda.forEach(x=>{ x.preconsulta_em=new Date().toISOString(); }); t.db.pep_preconsultas=[{agenda_id:'a6',respostas:{motivo:'segredo'}}];
+  await t.pg.click('#btn-pedidos'); await t.pg.waitForTimeout(800); await t.pg.click('#btn-agconsultas'); await t.pg.click('#ag-hoje'); await t.pg.waitForTimeout(700);
+  ok(!(await t.pg.isVisible('[data-pc]'))&&!t.log.some(l=>l.tb==='pep_preconsultas'),'secretária: nem pede as pré-consultas ao banco');
   await t.pg.keyboard.press('Control+k'); await t.pg.fill('#cmdk-q','busca'); await t.pg.waitForTimeout(200);
   ok(!(await t.pg.textContent('#cmdk-l')).includes('Busca ativa'),'secretária: Ctrl+K não oferece telas clínicas');
   await t.pg.keyboard.press('Escape'); await t.pg.evaluate(()=>abrirTela('seguranca')); await t.pg.waitForTimeout(600);
@@ -73,6 +76,12 @@ async function abrir(b,papel,extra){ const ctx=await b.newContext({serviceWorker
     db.pep_atendimentos=[{id:'at-colega',paciente_id:'p1',profissional_id:'colega',data_atendimento:'2026-11-20',tipo_atendimento:'agendada',subjetivo:'Queixa registrada pela colega'},
       {id:'at-meu',paciente_id:'p1',profissional_id:USER.id,data_atendimento:'2026-11-21',tipo_atendimento:'agendada',subjetivo:'Meu registro'}]; });
   ok((await t.pg.textContent('#who')).includes('Dr. Teste'),'com dois profissionais cadastrados, o nome do topo continua o meu');
+  // pré-consulta na tabela nova (a agenda só tem a data)
+  t.db.pep_agenda.find(x=>x.id==='a3').preconsulta_em=new Date().toISOString(); t.db.pep_preconsultas=[{agenda_id:'a3',respostas:{motivo:'Dor lombar nova tabela',phq2:[2,2]}}];
+  await t.pg.click('#btn-pedidos'); await t.pg.waitForTimeout(900);
+  ok(await t.pg.isVisible('[data-pc="a3"]')&&(await t.pg.textContent('[data-pc="a3"]')).includes('⚠️'),'profissional: selo da pré-consulta lido da tabela nova');
+  await t.pg.click('[data-pc="a3"]'); await t.pg.waitForTimeout(300);
+  ok((await t.pg.textContent('#pcm-corpo')).includes('Dor lombar nova tabela'),'profissional: respostas abertas da tabela nova'); await t.pg.click('#m-preconsulta [data-close]');
   await t.pg.evaluate(()=>abrirPacientePorId('p1',false)); await t.pg.waitForTimeout(600);
   await t.pg.evaluate(()=>{ atendAtual={id:'at-colega'}; renderMain(); }); await t.pg.waitForTimeout(900);
   const atc=await t.pg.textContent('#main-content');
