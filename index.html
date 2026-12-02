@@ -4378,8 +4378,10 @@ async function baixarPDF(d){
 // O PDF é preparado ao abrir a janela, para o botão "Compartilhar" poder agir direto no toque (celulares exigem isso).
 let envioAtual=null;
 const telWhats=v=>{ let d=soDigitos(v); if(d.length===10||d.length===11) d='55'+d; return (d.length>=12&&d.length<=13&&d.startsWith('55'))?d:''; };
+// profissional do documento (recibo emitido pela secretária sai em nome do profissional, não de quem está logado)
+function profDoDoc(d){ const x=Array.isArray(d)?d.filter(Boolean)[0]:d; return (x&&x.prof&&x.prof.nome)?x.prof:dadosProf(); }
 function textoEnvio(d){
-  const x=Array.isArray(d)?d.filter(Boolean)[0]:d, p=pacienteSel||{}, prof=dadosProf();
+  const x=Array.isArray(d)?d.filter(Boolean)[0]:d, p=pacienteSel||{}, prof=profDoDoc(d);
   const prim=String(p.nome||'').trim().split(/\s+/)[0]||'';
   const tit=String((x&&x.tituloPrinc)||(x&&x.titulo)||'documento').toLowerCase();
   return {assunto:'Documento médico — '+((x&&x.tituloPrinc)||(x&&x.titulo)||''),
@@ -4479,14 +4481,14 @@ async function criarLinkSeguro(smsPara){
   const x=Array.isArray(envioAtual.entrada)?envioAtual.entrada[0]:envioAtual.entrada;
   const {data,error}=await sb.functions.invoke('link-documento',{body:{acao:'criar',pdf_base64:bytesParaB64(r.bytes),nome_arquivo:r.nome,
     titulo:String((x&&x.tituloPrinc)||(x&&x.titulo)||'Documento'),verificacao:{tipo:v.tipo,resposta:v.resposta},validade_dias:14,base_url:baseLink(),
-    remetente_nome:dadosProf().nome||undefined,...(smsPara?{sms_para:smsPara}:{})}});
+    remetente_nome:profDoDoc(envioAtual.entrada).nome||undefined,...(smsPara?{sms_para:smsPara}:{})}});
   if(error){ let det=''; try{ det=(await error.context.json()).erro||''; }catch(e){} throw new Error(msgErroLink(error,det)); }
   if(!data||!data.ok||!data.token) throw new Error('resposta inesperada da função');
   const link={id:data.id,url:data.url||(baseLink()+'#'+data.token),expira:data.expira_em,rotulo:v.rotulo,sms:data.sms};
   envioAtual.link=link; return link;
 }
 function textoLink(l){
-  const p=pacienteSel||{}, prim=String(p.nome||'').trim().split(/\s+/)[0]||'', prof=dadosProf();
+  const p=pacienteSel||{}, prim=String(p.nome||'').trim().split(/\s+/)[0]||'', prof=profDoDoc(envioAtual&&envioAtual.entrada);
   return 'Olá'+(prim?', '+prim:'')+'. '+(prof.nome?prof.nome+' enviou':'Foi enviado')+' o seu documento médico. Para abrir, acesse o link abaixo e confirme '+l.rotulo+':\n'+l.url+
     '\nO link vale até '+new Date(l.expira).toLocaleDateString('pt-BR')+'.';
 }
@@ -4520,7 +4522,7 @@ $('sd-auto-btn').onclick=async()=>{
   const x=Array.isArray(envioAtual.entrada)?envioAtual.entrada[0]:envioAtual.entrada;
   try{
     const {data,error}=await sb.functions.invoke('enviar-documento',{body:{para,assunto:t.assunto,corpo:t.corpo,nome_arquivo:r.nome,
-      pdf_base64:bytesParaB64(r.bytes),tipo:String((x&&x.tituloPrinc)||(x&&x.titulo)||'documento'),responder_para:emailAtual||undefined,remetente_nome:dadosProf().nome||undefined}});
+      pdf_base64:bytesParaB64(r.bytes),tipo:String((x&&x.tituloPrinc)||(x&&x.titulo)||'documento'),responder_para:emailAtual||undefined,remetente_nome:profDoDoc(envioAtual.entrada).nome||undefined}});
     if(error){
       let cod='', det='', st=error.context&&error.context.status;
       try{ const j=await error.context.json(); cod=j.error||''; det=j.detalhe||''; }catch(e){}
@@ -4748,7 +4750,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-03.2 · recibos';
+const VERSAO='2026-12-03.3 · e-mail em nome do profissional';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);

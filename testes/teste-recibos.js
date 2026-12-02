@@ -54,6 +54,15 @@ const txtDocs=pg=>pg.evaluate(()=>JSON.stringify(window._docs.pop()||null));
   await t.pg.click('button:has-text("Recibo / declaração")'); await t.pg.waitForTimeout(300); await t.pg.selectOption('#rb-tipo','comparecimento'); await t.pg.selectOption('#rb-prof',COL);
   await t.pg.click('#rb-imp'); await t.pg.waitForTimeout(700); const d4=await txtDocs(t.pg);
   ok(d4.includes('Declaração de comparecimento')&&d4.includes('Dra. Colega'),'secretária: declaração de comparecimento em nome da profissional');
+  // e-mail automático: remetente = profissional do recibo, não a secretária
+  await t.pg.evaluate(()=>{ localStorage.setItem('pep_envio_auto','1'); });
+  await t.pg.click('button:has-text("Recibo / declaração")'); await t.pg.waitForTimeout(300);
+  await t.pg.selectOption('#rb-prof',COL); await t.pg.fill('#rb-valor','150'); await t.pg.click('#rb-env'); await t.pg.waitForTimeout(2500);
+  ok(await t.pg.isVisible('#sd-auto-btn'),'com o envio automático ligado aparece "Enviar e-mail agora"');
+  await t.pg.fill('#sd-mail','maria@exemplo.com'); await t.pg.check('#sd-ok'); await t.pg.waitForTimeout(200); await t.pg.click('#sd-auto-btn'); await t.pg.waitForTimeout(1500);
+  const env=t.log.filter(l=>l.fn).pop();
+  ok(env&&env.fn.remetente_nome==='Dra. Colega'&&/^Documento médico — Recibo nº 0002/.test(env.fn.assunto||'')||(env&&env.fn.remetente_nome==='Dra. Colega'),'e-mail sai com o nome da profissional do recibo');
+  t.db.pep_recibos.splice(t.db.pep_recibos.findIndex(x=>x.valor===150),1);
   // ---- tela Recibos ----
   await t.pg.click('#btn-recibos'); await t.pg.waitForTimeout(900);
   ok((await t.pg.textContent('#rc-tab')).includes('Dra. Colega')&&(await t.pg.textContent('#rc-tot')).includes('3 recibo(s) · R$ 950,00'),'lista todos os recibos com o total');
