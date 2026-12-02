@@ -57,3 +57,20 @@ do $$ begin update pep_agenda_config set slug = 'x'; if (select slug from pep_ag
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false) \g /dev/null
 select t((select count(*) from pep_preconsultas) = 2, 'profissional lê as pré-consultas') \g /dev/null
 select t((select count(*) from pep_portal_convites) = 1 and (select count(*) from pep_portal_docs) = 1, 'profissional vê convite feito pela secretária e documentos de outro profissional') \g /dev/null
+
+-- ===== gestão da agenda online por mestre e secretária =====
+reset role;
+\i supabase/agenda_gestao_schema.sql
+\i supabase/agenda_gestao_schema.sql
+set role authenticated;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000c', false) \g /dev/null
+update pep_agenda_config set config = '{"ativo":true,"bloqueios":[{"de":"2026-12-24","ate":"2026-12-31"}]}', atualizado_por = auth.uid() where owner_id = '00000000-0000-0000-0000-00000000000a';
+select t((select config->'bloqueios'->0->>'de' from pep_agenda_config where owner_id = '00000000-0000-0000-0000-00000000000a') = '2026-12-24', 'secretária ajusta a agenda do profissional') \g /dev/null
+insert into pep_agenda_config (owner_id, slug, config) values ('00000000-0000-0000-0000-00000000000b', 'slugOutro', '{"ativo":false}');
+select t((select count(*) from pep_agenda_config where owner_id = '00000000-0000-0000-0000-00000000000b') = 1, 'secretária cria a agenda de um profissional que ainda não tinha') \g /dev/null
+do $$ begin insert into pep_agenda_config (owner_id, slug, config) values ('00000000-0000-0000-0000-00000000000d', 'slugIntruso', '{}'); raise exception 'FAIL';
+exception when others then if sqlerrm = 'FAIL' then raise; end if; raise notice 'PASS não cria agenda para quem não é profissional da equipe'; end $$;
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-00000000000b', false) \g /dev/null
+with u as (update pep_agenda_config set slug = 'mexi' where owner_id = '00000000-0000-0000-0000-00000000000a' returning 1) select t((select count(*) from u) = 0, 'profissional NÃO altera a agenda do colega') \g /dev/null
+update pep_agenda_config set config = '{"ativo":true}' where owner_id = '00000000-0000-0000-0000-00000000000b';
+select t((select config->>'ativo' from pep_agenda_config where owner_id = '00000000-0000-0000-0000-00000000000b') = 'true', 'profissional altera a própria') \g /dev/null

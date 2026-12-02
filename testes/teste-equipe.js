@@ -19,7 +19,7 @@ async function abrir(b,papel,extra){ const ctx=await b.newContext({serviceWorker
   ok((await t.pg.textContent('#main-content')).includes('Novo atendimento'),'banco sem equipe: ficha clínica normal'); todosErros.push(...t.errs); await t.ctx.close();
   // 2) secretária
   t=await abrir(b,'secretaria');
-  ok(!(await visivel(t.pg,'#btn-agonline'))&&!(await visivel(t.pg,'#btn-painel'))&&!(await visivel(t.pg,'#btn-agenda'))&&!(await visivel(t.pg,'#btn-busca')),'secretária: sem agendamento online, painel, retornos e busca ativa');
+  ok(await visivel(t.pg,'#btn-agonline')&&!(await visivel(t.pg,'#btn-painel'))&&!(await visivel(t.pg,'#btn-agenda'))&&!(await visivel(t.pg,'#btn-busca')),'secretária: com agendamento online (ajusta agendas), sem painel, retornos e busca ativa');
   ok(await visivel(t.pg,'#btn-agconsultas')&&await visivel(t.pg,'#btn-pedidos')&&await visivel(t.pg,'#btn-novo-pac'),'secretária: agenda, pedidos e novo paciente');
   ok(!(await visivel(t.pg,'.acao[data-a="retornos"]'))&&!(await visivel(t.pg,'.acao[data-a="painel"]'))&&await visivel(t.pg,'.acao[data-a="agenda"]'),'secretária: atalhos clínicos somem do painel inicial');
   await t.pg.evaluate(()=>abrirPacientePorId('p1',false)); await t.pg.waitForTimeout(900);
