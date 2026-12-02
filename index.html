@@ -432,6 +432,30 @@
   .ag-nm{flex:1;min-width:0}
   .ag-badge{font-size:11px;font-weight:700;padding:4px 10px;border-radius:20px;white-space:nowrap}
   .ag-ac{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .ag-modo{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .ag-modo button{border:0;background:var(--card,#fff);padding:7px 12px;font:inherit;font-size:13px;font-weight:600;color:var(--muted);cursor:pointer}
+  .ag-modo button.on{background:#0a6fbd;color:#fff}
+  .sem-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card,#fff)}
+  .sem{min-width:760px;display:grid;grid-template-columns:52px repeat(7,1fr)}
+  .sem-h{position:sticky;top:0;z-index:3;background:var(--card,#fff);border-bottom:1px solid var(--line);padding:8px 4px;text-align:center;font-size:12px;color:var(--muted);font-weight:600}
+  .sem-h b{display:block;font-size:17px;color:var(--fg,#13293f)}.sem-h.hoje b{color:#0a6fbd}.sem-h.bloq{color:#c62828}
+  .sem-horas{position:relative;border-right:1px solid var(--line)}
+  .sem-horas span{position:absolute;right:6px;font-size:11px;color:var(--muted);transform:translateY(-50%)}
+  .sem-horas span:first-child{transform:none}
+  .sem-col{position:relative;border-right:1px solid var(--line);cursor:copy;
+    background-image:repeating-linear-gradient(to bottom,transparent 0,transparent calc(var(--h) - 1px),#eef3f9 calc(var(--h) - 1px),#eef3f9 var(--h))}
+  .sem-col:last-child{border-right:0}.sem-col.hoje{background-color:rgba(10,111,189,.035)}
+  .sem-col.bloq{background-image:repeating-linear-gradient(45deg,rgba(198,40,40,.06) 0 8px,transparent 8px 16px)}
+  .sem-fora{position:absolute;left:0;right:0;background:rgba(120,135,155,.10);pointer-events:none}
+  .sem-ev{position:absolute;border-radius:8px;padding:3px 6px;font-size:11.5px;line-height:1.25;overflow:hidden;cursor:grab;touch-action:none;user-select:none;
+    background:color-mix(in srgb,var(--c) 14%,#fff);border-left:3px solid var(--c);color:#13293f;box-shadow:0 1px 2px rgba(15,40,70,.08)}
+  .sem-ev b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sem-ev small{opacity:.75}
+  .sem-ev.st-solicitada{border-left-style:dashed;opacity:.85}.sem-ev.st-atendida,.sem-ev.st-faltou{opacity:.55;cursor:default}
+  .sem-ev.arrastando{opacity:.35}
+  .sem-fantasma{position:absolute;border-radius:8px;border:2px dashed #0a6fbd;background:rgba(10,111,189,.10);pointer-events:none;z-index:5;font-size:11.5px;font-weight:700;color:#0a6fbd;padding:2px 6px}
+  .sem-agora{position:absolute;left:0;right:0;height:2px;background:#e8590c;z-index:2;pointer-events:none}
+  .sem-leg{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:8px 2px 0}.sem-leg i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+  html[data-tema="escuro"] .sem-ev{background:color-mix(in srgb,var(--c) 22%,#14233a);color:#e6eef8}
   .ag-bloq{background:#fdecec;color:#a61b1b;border:1px solid #f5c2c2;border-radius:12px;padding:10px 14px;margin:0 0 10px;font-weight:600;font-size:13.5px}
   .ag-exp{color:var(--muted);font-size:13px;margin:0 0 8px}
   .ag-resultados{display:flex;flex-direction:column;gap:2px;max-height:200px;overflow:auto}
@@ -2074,6 +2098,7 @@ async function carregarProfissionaisEquipe(){
 const nomeProfissional=id=>{ const x=profsEquipe.find(p=>p.id===id); return x?x.nome:(id&&id===usuarioAtual?((profCache&&profCache.nome)||''):''); };
 const variosProfs=()=>profsEquipe.length>1;
 let agendaProf=null;   // null = ainda não escolhido; '' = todos
+let agendaModo=(()=>{ try{ return localStorage.getItem('pep_agenda_modo')==='semana'?'semana':'dia'; }catch(e){ return 'dia'; } })();
 // ---------- expediente e bloqueios de cada profissional (vêm do Agendamento online) ----------
 let cfgsAgenda={em:0,mapa:{}};
 async function configsAgenda(forcar){
@@ -2128,7 +2153,8 @@ function linhaConsulta(a){
 async function renderAgendaConsultas(c){
   c.innerHTML='<div class="phead"><div><div class="nm">Agenda de consultas</div><div class="mt" id="ag-sub"></div></div><div class="sp"></div>'+
     '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'+
-    '<button class="btn ghost" id="ag-ant" title="Dia anterior">‹</button>'+
+    '<div class="ag-modo" role="group" aria-label="Visualização"><button type="button" data-modo="dia">Dia</button><button type="button" data-modo="semana">Semana</button></div>'+
+    '<button class="btn ghost" id="ag-ant" title="Anterior">‹</button>'+
     '<input type="date" class="f" id="ag-data" style="width:auto;padding:7px 10px">'+
     '<button class="btn ghost" id="ag-prox" title="Próximo dia">›</button>'+
     '<button class="btn ghost" id="ag-hoje">Hoje</button>'+
@@ -2136,8 +2162,11 @@ async function renderAgendaConsultas(c){
     '<button class="btn primary" id="ag-nova">+ Nova consulta</button></div></div>'+
     '<div id="ag-corpo"><div class="muted">Carregando…</div></div>';
   $('ag-data').value=agendaData;
-  $('ag-ant').onclick=()=>{ agendaData=addDiasISO(agendaData,-1); renderMain(); };
-  $('ag-prox').onclick=()=>{ agendaData=addDiasISO(agendaData,1); renderMain(); };
+  const passo=agendaModo==='semana'?7:1;
+  $('ag-ant').onclick=()=>{ agendaData=addDiasISO(agendaData,-passo); renderMain(); };
+  $('ag-prox').onclick=()=>{ agendaData=addDiasISO(agendaData,passo); renderMain(); };
+  c.querySelectorAll('.ag-modo button').forEach(b=>{ b.classList.toggle('on',b.dataset.modo===agendaModo);
+    b.onclick=()=>{ agendaModo=b.dataset.modo; try{ localStorage.setItem('pep_agenda_modo',agendaModo); }catch(e){} renderMain(); }; });
   $('ag-hoje').onclick=()=>{ agendaData=hojeISO(); renderMain(); };
   $('ag-data').onchange=()=>{ if($('ag-data').value){ agendaData=$('ag-data').value; renderMain(); } };
   $('ag-nova').onclick=abrirNovaConsulta;
@@ -2149,6 +2178,7 @@ async function renderAgendaConsultas(c){
   const diaTxt=new Date(agendaData+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'2-digit',month:'long',year:'numeric'});
   $('ag-sub').textContent=diaTxt.charAt(0).toUpperCase()+diaTxt.slice(1);
   if(!agendaOK){ $('ag-corpo').innerHTML='<div class="empty">Para usar a agenda, rode o agenda_schema.sql no Supabase.</div>'; return; }
+  if(agendaModo==='semana') return renderSemana($('ag-corpo'));
   const alvo=agendaData;
   let qa=sb.from('pep_agenda').select('*').eq('data',alvo).order('hora',{ascending:true});
   if(agendaProf) qa=qa.or('profissional_id.eq.'+agendaProf+',profissional_id.is.null');
@@ -2925,6 +2955,116 @@ function docRecibo(dados){
   ];
   return montarDoc('Recibo', [], [], dados.data||null, null, {paragrafos:pars, semNumero:true, verificavel:true});
 }
+// ---------- agenda da semana (arrastar para remarcar) ----------
+const CORES_PROF=['#0a6fbd','#7c3aed','#0f9d58','#e8590c','#c2185b','#00838f','#6d4c41'];
+const segundaDe=iso=>{ const d=new Date(iso+'T12:00:00'), w=(d.getDay()+6)%7; return addDiasISO(iso,-w); };
+const fmtHM=m=>String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0');
+let semDados=null;   // {ini, lista, cfgs, faixa:{ini,fim}, pxMin}
+async function renderSemana(box){
+  // com um profissional só (sem seletor), usa ele para expediente e bloqueios
+  const pf=agendaProf||(profsEquipe.length===1?profsEquipe[0].id:(papelAtual==='legado'?usuarioAtual:''));
+  const ini=segundaDe(agendaData), fim=addDiasISO(ini,6), dias=[...Array(7)].map((_,i)=>addDiasISO(ini,i)), hj=hojeISO();
+  const f=d=>new Date(d+'T12:00:00').toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+  $('ag-sub').textContent='Semana de '+f(ini)+' a '+f(fim);
+  let q=sb.from('pep_agenda').select('*').gte('data',ini).lte('data',fim).neq('status','cancelada').order('data').order('hora');
+  if(agendaProf) q=q.or('profissional_id.eq.'+agendaProf+',profissional_id.is.null');
+  const [{data,error},cfgs]=await Promise.all([q,configsAgenda()]);
+  if(tela!=='agconsultas'||agendaModo!=='semana'||!document.body.contains(box)) return;
+  if(error){ box.innerHTML='<div class="empty">Não consegui carregar a agenda: '+esc(error.message)+'</div>'; return; }
+  const lista=(data||[]).filter(a=>a.hora);
+  // faixa de horas: 07–19 ampliada pelo expediente e pelas consultas
+  let hIni=7*60, hFim=19*60;
+  const profsVistos=pf?[pf]:Object.keys(cfgs);
+  profsVistos.forEach(id=>{ const d=(cfgs[id]&&cfgs[id].dias)||{}; Object.values(d).forEach(per=>(per||[]).forEach(p=>{ if(p&&p[0]){ hIni=Math.min(hIni,minDe(p[0])); hFim=Math.max(hFim,minDe(p[1])); } })); });
+  lista.forEach(a=>{ const m=minDe(a.hora); hIni=Math.min(hIni,m); hFim=Math.max(hFim,m+(a.duracao_min||30)); });
+  hIni=Math.floor(hIni/60)*60; hFim=Math.ceil(hFim/60)*60;
+  const H=26, pxMin=H/30, alt=(hFim-hIni)*pxMin;
+  const corDe=id=>{ const i=profsEquipe.findIndex(p=>p.id===id); return CORES_PROF[(i<0?0:i)%CORES_PROF.length]; };
+  semDados={ini,lista,cfgs,hIni,hFim,pxMin};
+  let html='<div class="sem-wrap"><div class="sem"><div class="sem-h"></div>';
+  dias.forEach(d=>{ const dt=new Date(d+'T12:00:00'); const bl=pf?bloqueioDoDia(cfgs[pf],d):null;
+    html+='<div class="sem-h'+(d===hj?' hoje':'')+(bl?' bloq':'')+'">'+['dom','seg','ter','qua','qui','sex','sáb'][dt.getDay()]+'<b>'+dt.getDate()+'</b>'+(bl?'bloqueado':'')+'</div>'; });
+  html+='<div class="sem-horas" style="height:'+alt+'px">'+[...Array((hFim-hIni)/60+1)].map((_,i)=>'<span style="top:'+(i*60*pxMin)+'px">'+fmtHM(hIni+i*60)+'</span>').join('')+'</div>';
+  dias.forEach(d=>{ const dow=new Date(d+'T12:00:00').getDay();
+    const bl=pf?bloqueioDoDia(cfgs[pf],d):null;
+    let fundo='';
+    if(pf&&cfgs[pf]&&cfgs[pf].dias&&!bl){ const per=((cfgs[pf].dias[dow]||[]).filter(p=>p&&p[0])).map(p=>[minDe(p[0]),minDe(p[1])]).sort((a,b)=>a[0]-b[0]);
+      let cur=hIni; per.forEach(([a,b])=>{ if(a>cur) fundo+='<div class="sem-fora" style="top:'+((cur-hIni)*pxMin)+'px;height:'+((a-cur)*pxMin)+'px"></div>'; cur=Math.max(cur,b); });
+      if(cur<hFim) fundo+='<div class="sem-fora" style="top:'+((cur-hIni)*pxMin)+'px;height:'+((hFim-cur)*pxMin)+'px"></div>'; }
+    // consultas do dia, lado a lado quando se sobrepõem
+    const evs=lista.filter(a=>a.data===d).map(a=>({a,s:minDe(a.hora),e:minDe(a.hora)+(a.duracao_min||30)})).sort((x,y)=>x.s-y.s);
+    const grupos=[]; evs.forEach(ev=>{ const g=grupos[grupos.length-1]; if(g&&ev.s<g.fim){ g.itens.push(ev); g.fim=Math.max(g.fim,ev.e); } else grupos.push({itens:[ev],fim:ev.e}); });
+    grupos.forEach(g=>{ const faixas=[]; g.itens.forEach(ev=>{ let k=faixas.findIndex(fim=>fim<=ev.s); if(k<0){ k=faixas.length; faixas.push(0); } faixas[k]=ev.e; ev.k=k; }); g.itens.forEach(ev=>{ ev.n=faixas.length; }); });
+    let evHtml='';
+    evs.forEach(ev=>{ const a=ev.a, w=100/ev.n, st=STATUS_AG[a.status]||STATUS_AG.marcada;
+      evHtml+='<div class="sem-ev st-'+esc(a.status)+'" data-ev="'+esc(a.id)+'" title="'+esc(nomeDaConsulta(a)+' · '+String(a.hora).slice(0,5)+' · '+st.rot+(a.profissional_id&&variosProfs()?' · '+nomeProfissional(a.profissional_id):''))+'" '+
+        'style="--c:'+(agendaProf?st.cor==='#5e7490'?'#0a6fbd':st.cor:corDe(a.profissional_id))+';top:'+((ev.s-hIni)*pxMin)+'px;height:'+Math.max(18,(ev.e-ev.s)*pxMin-2)+'px;left:calc('+(ev.k*w)+'% + 2px);width:calc('+w+'% - 4px)">'+
+        '<b>'+esc(String(a.hora).slice(0,5)+' '+nomeDaConsulta(a))+'</b>'+((ev.e-ev.s)>=40?'<small>'+esc(st.rot)+'</small>':'')+'</div>'; });
+    const agora=(d===hj)?((new Date().getHours()*60+new Date().getMinutes())):null;
+    html+='<div class="sem-col'+(d===hj?' hoje':'')+(bl?' bloq':'')+'" data-dia="'+d+'" style="--h:'+H+'px;height:'+alt+'px">'+fundo+evHtml+
+      (agora!=null&&agora>=hIni&&agora<=hFim?'<div class="sem-agora" style="top:'+((agora-hIni)*pxMin)+'px"></div>':'')+'</div>'; });
+  html+='</div></div>';
+  const leg=!pf&&variosProfs()?profsEquipe.map(p=>'<span><i style="background:'+corDe(p.id)+'"></i>'+esc(p.nome)+'</span>').join(''):
+    '<span><i style="background:rgba(120,135,155,.25)"></i>fora do expediente</span><span><i style="background:repeating-linear-gradient(45deg,rgba(198,40,40,.25) 0 3px,transparent 3px 6px)"></i>dia bloqueado</span>';
+  box.innerHTML=html+'<div class="sem-leg">'+leg+'<span style="margin-left:auto">Arraste uma consulta para remarcar · clique num horário vazio para marcar</span></div>';
+  ligarSemana(box);
+}
+function ligarSemana(box){
+  const S=semDados; if(!S) return;
+  const minutoNa=(col,clientY)=>{ const r=col.getBoundingClientRect(); let m=S.hIni+(clientY-r.top)/S.pxMin; m=Math.round(m/15)*15; return Math.max(S.hIni,Math.min(S.hFim-15,m)); };
+  // clique em horário vazio: nova consulta já preenchida
+  box.querySelectorAll('.sem-col').forEach(col=>col.addEventListener('click',ev=>{
+    if(ev.target.closest('.sem-ev')) return; const m=minutoNa(col,ev.clientY);
+    abrirNovaConsulta(); $('ag-cdata').value=col.dataset.dia; $('ag-hora').value=fmtHM(m);
+    if(agendaProf&&!$('ag-prof-campo').hidden) $('ag-prof').value=agendaProf; }));
+  // arrastar (mouse e toque) com encaixe de 15 min
+  box.querySelectorAll('.sem-ev').forEach(el=>{
+    const a=S.lista.find(x=>x.id===el.dataset.ev); if(!a) return;
+    const travada=a.status==='atendida'||a.status==='faltou';
+    let ini=null, arrastou=false, fant=null, alvo=null;
+    el.addEventListener('pointerdown',ev=>{ if(ev.button>0) return; ini={x:ev.clientX,y:ev.clientY,dy:ev.clientY-el.getBoundingClientRect().top}; arrastou=false; el.setPointerCapture(ev.pointerId); });
+    el.addEventListener('pointermove',ev=>{ if(!ini) return;
+      if(!arrastou&&Math.hypot(ev.clientX-ini.x,ev.clientY-ini.y)<6) return;
+      if(travada){ return; }
+      if(!arrastou){ arrastou=true; el.classList.add('arrastando'); fant=document.createElement('div'); fant.className='sem-fantasma'; }
+      const sob=document.elementsFromPoint(ev.clientX,ev.clientY).find(x=>x.classList&&x.classList.contains('sem-col'));
+      if(!sob){ return; }
+      const m=minutoNa(sob,ev.clientY-ini.dy+2);
+      alvo={dia:sob.dataset.dia,m}; if(fant.parentNode!==sob) sob.appendChild(fant);
+      fant.style.top=((m-S.hIni)*S.pxMin)+'px'; fant.style.height=Math.max(18,(a.duracao_min||30)*S.pxMin-2)+'px'; fant.style.left='2px'; fant.style.right='2px';
+      fant.textContent=fmtHM(m); });
+    const fimArraste=async ev=>{ if(!ini) return; ini=null;
+      if(!arrastou){ agendaData=a.data; agendaModo='dia'; try{ localStorage.setItem('pep_agenda_modo','dia'); }catch(e){} renderMain(); return; }
+      el.classList.remove('arrastando'); if(fant) fant.remove();
+      if(alvo) await moverConsulta(a,alvo.dia,fmtHM(alvo.m)); };
+    el.addEventListener('pointerup',fimArraste);
+    el.addEventListener('pointercancel',()=>{ ini=null; el.classList.remove('arrastando'); if(fant) fant.remove(); });
+  });
+}
+async function moverConsulta(a,novaData,novaHora){
+  if(a.data===novaData&&String(a.hora).slice(0,5)===novaHora) return;
+  if(a.status==='atendida'||a.status==='faltou'){ toast('Consulta já atendida não pode ser remarcada',true); return; }
+  const nomeP=a.profissional_id&&variosProfs()?nomeProfissional(a.profissional_id):'';
+  const cfgs=await configsAgenda();
+  let ex=(semDados&&semDados.lista||[]).filter(x=>x.id!==a.id&&x.data===novaData&&(!a.profissional_id||!x.profissional_id||x.profissional_id===a.profissional_id));
+  const av=avisosHorario(cfgs[a.profissional_id],nomeP,novaData,novaHora,a.duracao_min||30,ex);
+  const novo={data:novaData,hora:novaHora};
+  const txt='Remarcar '+nomeDaConsulta(a)+'\n\nde '+quandoTxt(a)+'\npara '+quandoTxt(novo)+'?'+(av.length?'\n\nAtenção:\n• '+av.join('\n• '):'');
+  if(!confirm(txt)){ renderMain(); return; }
+  const patch={data:novaData,hora:novaHora};
+  if('lembrado_em' in a) patch.lembrado_em=null;            // o lembrete era da data antiga
+  if(a.status==='confirmada') patch.status='marcada';       // o paciente confirma de novo o horário novo
+  const {error}=await sb.from('pep_agenda').update(patch).eq('id',a.id);
+  if(error){ toast('Não consegui remarcar: '+error.message,true); renderMain(); return; }
+  registrarAcesso('agenda',a.paciente_id||null,'remarcou '+nomeDaConsulta(a)+' de '+quandoTxt(a)+' para '+quandoTxt(novo));
+  toast('Consulta remarcada ✓');
+  const tel=telDaConsulta(a);
+  if(tel&&a.status!=='solicitada'&&confirm('Avisar '+nomeCurto(nomeDaConsulta(a))+' pelo WhatsApp sobre o novo horário?')){
+    let link=''; try{ link=await novoLinkConsulta(a.id,{}); }catch(e){}
+    const prof=(a.profissional_id&&nomeProfissional(a.profissional_id))||((profCache&&profCache.nome)||'');
+    abrirWhats(tel,'Olá, '+nomeCurto(nomeDaConsulta(a))+'! Sua consulta'+(prof?' com '+prof:'')+' foi remarcada para '+quandoTxt(novo,true)+'.'+(link?'\n\nPara confirmar ou, se precisar, desmarcar: '+link:'')); }
+  renderMain(); }
+
 // ---------- recibos guardados (pep_recibos): numerados por profissional, 2ª via igual à 1ª ----------
 let recibosOK=null;
 async function verificarRecibos(){ if(recibosOK!==null) return recibosOK; try{ const {error}=await sb.from('pep_recibos').select('id').limit(1); recibosOK=!error; }catch(e){ recibosOK=false; } return recibosOK; }
@@ -4750,7 +4890,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-03.4 · e-mail automático ligado';
+const VERSAO='2026-12-03.5 · agenda da semana';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
