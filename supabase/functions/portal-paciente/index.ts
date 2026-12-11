@@ -28,6 +28,22 @@ Deno.serve((req) => handle(req, {
     const m: Record<string, string> = {}; (data ?? []).forEach((x: any) => { if (x.nome) m[x.user_id] = x.nome; }); return m; },
   ocupados: async (owner, de, ate) => (await admin.from("pep_agenda").select("data,hora,duracao_min").eq("profissional_id", owner).gte("data", de).lte("data", ate).in("status", ATIVAS_E_FEITAS)).data ?? [],
   inserirConsulta: async (row) => { const { error } = await admin.from("pep_agenda").insert(row); return error ? { ok: false, conflito: error.code === "23505" } : { ok: true }; },
+  // informe anual, renovação de receita e lista de espera
+  recibosDoPaciente: async (pac, ano) => { let q = admin.from("pep_recibos").select("*").eq("paciente_id", pac).eq("cancelado", false).order("data");
+    if (ano) q = q.gte("data", ano + "-01-01").lte("data", ano + "-12-31");
+    const { data, error } = await q; if (error) throw error; return data ?? []; },
+  profissionaisClinica: async () => {
+    const eq = await admin.from("pep_equipe").select("user_id").in("papel", ["mestre", "profissional"]).eq("ativo", true); if (eq.error) throw eq.error;
+    const ids = (eq.data ?? []).map((x: any) => x.user_id); if (!ids.length) return [];
+    const pf = await admin.from("pep_profissional").select("user_id,nome").in("user_id", ids);
+    return (pf.data ?? []).filter((x: any) => x.nome).map((x: any) => ({ id: x.user_id, nome: x.nome })).sort((a: any, b: any) => a.nome.localeCompare(b.nome, "pt-BR")); },
+  pedidosReceita: async (pac) => { const { data, error } = await admin.from("pep_pedidos_receita").select("id,profissional_id,medicamentos,status,resposta,criado_em").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(20);
+    if (error) throw error; return data ?? []; },
+  inserirPedidoReceita: async (row) => { const { error } = await admin.from("pep_pedidos_receita").insert(row); if (error) throw error; },
+  esperaDoPaciente: async (pac) => { const { data, error } = await admin.from("pep_lista_espera").select("id,profissional_id,preferencia,status,criado_em").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(20);
+    if (error) throw error; return data ?? []; },
+  inserirEspera: async (row) => { const { error } = await admin.from("pep_lista_espera").insert(row); if (error) throw error; },
+  atualizarEspera: async (id, patch) => { await admin.from("pep_lista_espera").update(patch).eq("id", id); },
   // entrada pela página aberta
   pacientesPorNascimento: async (nasc) => ((await admin.from("pep_pacientes").select("*").eq("data_nascimento", nasc).limit(50)).data ?? [])
     .map((p: any) => ({ id: p.id, nome: p.nome, cpf: p.cpf, email: p.email ?? null, owner: p.owner_id ?? p.user_id ?? p.profissional_id ?? null })),

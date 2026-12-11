@@ -1175,6 +1175,23 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
   </div>
   <div class="mf"><button class="btn ghost" id="mx-voltar" hidden>‹ Escolher outro</button><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="mx-juntar" hidden disabled>Juntar cadastros</button></div>
 </div></div>
+<div class="overlay" id="m-espera"><div class="modal" style="max-width:520px">
+  <div class="mh"><span>Incluir na lista de espera</span><button class="x" data-close>✕</button></div>
+  <div class="mb">
+    <div class="field"><label>Paciente cadastrado</label><input id="le-busca" class="f" placeholder="Buscar por nome…" autocomplete="off"></div>
+    <div id="le-res" class="ag-resultados"></div><div id="le-sel" style="font-size:13px;margin:4px 0 6px"></div>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="le-avulso" style="width:auto"> Sem cadastro</label>
+    <div id="le-avulso-campos" hidden><div class="grid"><div class="field"><label>Nome</label><input id="le-nome" class="f"></div><div class="field"><label>Celular</label><input id="le-tel" class="f"></div></div></div>
+    <div class="grid"><div class="field"><label>Com</label><select id="le-prof" class="f"></select></div><div class="field"><label>Aceita encaixe até (opcional)</label><input id="le-ate" class="f" type="date"></div></div>
+    <div class="field" style="margin:0"><label>Preferência (opcional)</label><input id="le-pref" class="f" placeholder="Ex.: manhãs, terças e quintas"></div>
+  </div>
+  <div class="mf"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="le-salvar">Incluir</button></div>
+</div></div>
+<div class="overlay" id="m-vaga"><div class="modal" style="max-width:560px">
+  <div class="mh"><span id="vg-tit">Oferecer vaga</span><button class="x" data-close>✕</button></div>
+  <div class="mb"><div class="muted" id="vg-txt" style="margin-bottom:8px"></div><div id="vg-lista"></div></div>
+  <div class="mf"><button class="btn ghost" data-close>Fechar</button></div>
+</div></div>
 <div class="overlay" id="m-dup"><div class="modal" style="max-width:520px">
   <div class="mh"><span>Este paciente já está cadastrado?</span><button class="x" data-close>✕</button></div>
   <div class="mb"><div class="muted" style="margin-bottom:10px" id="dup-txt"></div><div id="dup-lista" class="ag-resultados" style="max-height:300px"></div></div>
@@ -2222,8 +2239,10 @@ async function abrirPacientePorId(id, atender){
   if(atender) novoAtendimento(); else renderMain();
 }
 // ---- nova consulta ----
+let encaixeEsperaId=null;   // marcar consulta a partir da lista de espera
 function abrirNovaConsulta(){
   if(!agendaOK){ toast('Rode o agenda_schema.sql no Supabase',true); return; }
+  encaixeEsperaId=null;
   agConsultaPac=null;
   $('ag-busca').value=''; $('ag-resultados').innerHTML=''; $('ag-selecionado').innerHTML='';
   $('ag-avulso').checked=false; $('ag-avulso-campos').style.display='none';
@@ -2284,9 +2303,10 @@ $('ag-salvar').onclick=async()=>{
       const {data:ex}=await qe;
       const av=avisosHorario(cfgs[pid],variosProfs()?nomeProfissional(pid):'',reg.data,reg.hora,reg.duracao_min,ex||[]);
       if(av.length&&!confirm('Atenção:\n\n• '+av.join('\n• ')+'\n\nMarcar mesmo assim?')) return; }catch(e){} }
-  const {error}=await sb.from('pep_agenda').insert(reg);
+  const {data:novaC,error}=await sb.from('pep_agenda').insert(reg).select('id').single();
   if(error){ toast(/does not exist|schema cache|PGRST205|42P01/i.test(error.message+' '+(error.code||''))?'Rode o agenda_schema.sql no Supabase':'Erro ao salvar: '+error.message,true); return; }
-  closeM('m-consulta'); toast('Consulta marcada ✓');
+  if(encaixeEsperaId){ await sb.from('pep_lista_espera').update({status:'encaixado',resolvido_em:new Date().toISOString(),agenda_id:novaC&&novaC.id}).eq('id',encaixeEsperaId).then(()=>{},()=>{}); encaixeEsperaId=null; }
+  closeM('m-consulta'); toast('Consulta marcada ✓'); if(tela==='pedidos') renderMain();
   if(reg.data===agendaData && tela==='agconsultas') renderMain();
 };
 
@@ -2315,12 +2335,14 @@ async function contarPedidos(){
   const n=document.getElementById('ped-n');
   if(!agendaOK){ if(n) n.hidden=true; return 0; }
   const {count,error}=await sb.from('pep_agenda').select('id',{count:'exact',head:true}).eq('status','solicitada').gte('data',hojeISO());
-  const k=error?0:(count||0);
+  let k=error?0:(count||0);
+  if(ehClinico()&&papelAtual!=='legado'){ try{ let q=sb.from('pep_pedidos_receita').select('id',{count:'exact',head:true}).eq('status','pendente');
+    if(papelAtual==='profissional') q=q.eq('profissional_id',usuarioAtual); const r=await q; if(!r.error) k+=r.count||0; }catch(e){} }
   if(n){ n.textContent=k; n.hidden=!k; }
   return k;
 }
 async function renderPedidos(c){
-  c.innerHTML='<div class="phead"><div><div class="nm">Pedidos e lembretes</div><div class="mt">Aprove os pedidos do agendamento online e avise quem tem consulta amanhã</div></div><div class="sp"></div>'+
+  c.innerHTML='<div class="phead"><div><div class="nm">Pedidos e lembretes</div><div class="mt">Pedidos de horário, lembretes de amanhã, renovação de receita, vagas e lista de espera</div></div><div class="sp"></div>'+
     '<button class="btn ghost" id="pd-atual">Atualizar</button></div><div id="pd-corpo"><div class="muted">Carregando…</div></div>';
   $('pd-atual').onclick=()=>renderMain();
   const box=$('pd-corpo');
@@ -2388,6 +2410,7 @@ async function renderPedidos(c){
     catch(e){ b.disabled=false; toast(faltaColunaAgenda(e)?'Rode o agenda_publica_schema.sql no Supabase':'Não consegui registrar: '+e.message,true); return; }
     abrirWhats(tel,'Olá, '+nomeCurto(nomeDaConsulta(a))+'! Lembrete: sua consulta'+(prof(a)?' com '+prof(a):'')+' é amanhã, '+quandoTxt(a,true)+'.\n\nPor favor, confirme ou desmarque por este link'+(a.preconsulta_em?'':' e, se puder, responda a pré-consulta (2 minutos)')+': '+link);
     renderMain(); });
+  renderExtrasPedidos(box).catch(e=>console.warn('extras pedidos',e));
 }
 
 // ---------- agendamento online (configuração do link público) ----------
@@ -2955,6 +2978,107 @@ function docRecibo(dados){
   ];
   return montarDoc('Recibo', [], [], dados.data||null, null, {paragrafos:pars, semNumero:true, verificavel:true});
 }
+// ---------- pedidos e lembretes: renovação de receita, vagas por desmarcação e lista de espera ----------
+let leSel=null, leT=null;
+async function renderExtrasPedidos(box){
+  const ext=document.createElement('div'); box.appendChild(ext);
+  const hoje=hojeISO(), partes=[];
+  // renovação de receita (só profissionais e mestre)
+  let peds=null;
+  if(ehClinico()&&papelAtual!=='legado'){
+    let q=sb.from('pep_pedidos_receita').select('*,pep_pacientes(nome,telefone)').eq('status','pendente').order('criado_em');
+    if(papelAtual==='profissional') q=q.eq('profissional_id',usuarioAtual);
+    const r=await q; if(!r.error) peds=r.data||[]; }
+  // lista de espera e vagas abertas
+  const [le,canc]=await Promise.all([sb.from('pep_lista_espera').select('*,pep_pacientes(nome,telefone)').eq('status','aguardando').order('criado_em'),
+    sb.from('pep_agenda').select('*').eq('status','cancelada').gte('data',hoje).order('data').order('hora').limit(60)]);
+  if(!document.body.contains(ext)) return;
+  const esperaOK=!le.error, espera=le.data||[];
+  let vagas=[];
+  if(esperaOK&&!canc.error&&(canc.data||[]).length){
+    const datas=[...new Set(canc.data.map(x=>x.data))];
+    const {data:ativas}=await sb.from('pep_agenda').select('data,hora,duracao_min,profissional_id,status').in('data',datas).neq('status','cancelada');
+    const agora=new Date(), hm=agora.getHours()*60+agora.getMinutes(), vistos=new Set();
+    vagas=canc.data.filter(c=>{ if(!c.hora) return false; const k=c.data+c.hora+c.profissional_id; if(vistos.has(k)) return false; vistos.add(k);
+      if(c.data===hoje&&minDe(c.hora)<=hm) return false;
+      const ini=minDe(c.hora), fim=ini+(c.duracao_min||30);
+      return !(ativas||[]).some(a=>a.data===c.data&&a.hora&&(!a.profissional_id||!c.profissional_id||a.profissional_id===c.profissional_id)&&minDe(a.hora)<fim&&minDe(a.hora)+(a.duracao_min||30)>ini); }); }
+  const nomeLE=x=>(x.pep_pacientes&&x.pep_pacientes.nome)||x.nome||'(sem nome)', telLE=x=>formatarTel(x.telefone||(x.pep_pacientes&&x.pep_pacientes.telefone)||'');
+  const combina=(e,v)=>(!e.profissional_id||e.profissional_id===v.profissional_id)&&(!e.ate||v.data<=e.ate);
+  let h='';
+  if(peds!==null){
+    h+='<div class="ped-sec">💊 Renovação de receita <small>'+(peds.length||'nenhum pedido')+'</small></div>';
+    h+=peds.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+peds.map(x=>'<div class="ped-row"><div class="ped-q">'+esc(dataBRsimples(x.criado_em))+'<small>pelo portal</small></div>'+
+      '<div class="ped-tx"><b>'+esc((x.pep_pacientes&&x.pep_pacientes.nome)||'Paciente')+'</b>'+(variosProfs()&&x.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(x.profissional_id))+'</span>':'')+
+        '<div style="white-space:pre-wrap;font-size:13.5px;margin-top:2px">'+esc(x.medicamentos)+'</div>'+(x.observacao?'<div class="muted">Recado: '+esc(x.observacao)+'</div>':'')+'</div>'+
+      '<div class="ag-ac"><button class="btn ghost sm" data-rxa="'+esc(x.paciente_id)+'">Abrir paciente</button><button class="btn primary sm" data-rxok="'+esc(x.id)+'">Atendido</button><button class="btn ghost sm" data-rxno="'+esc(x.id)+'" style="color:#c62828">Recusar</button></div></div>').join('')+'</div></div>'
+      :'<div class="empty">Nenhum pedido de renovação. O paciente pede pelo portal (aba Receitas).</div>';
+  }
+  if(esperaOK){
+    if(vagas.length){
+      h+='<div class="ped-sec">🔔 Vagas abertas por desmarcação <small>'+vagas.length+'</small></div><div class="card"><div class="cb" style="gap:0;padding:0">'+
+        vagas.map(v=>{ const n=espera.filter(e=>combina(e,v)).length;
+          return '<div class="ped-row"><div class="ped-q">'+esc(quandoTxt(v))+'<small>'+(v.duracao_min||30)+' min</small></div><div class="ped-tx"><b>Vaga livre</b>'+(variosProfs()&&v.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(v.profissional_id))+'</span>':'')+
+            '<div class="muted">'+(n?n+' na lista de espera combina(m)':'ninguém da lista de espera combina')+'</div></div><div class="ag-ac"><button class="btn '+(n?'primary':'ghost')+' sm" data-vaga="'+esc(v.id)+'">Oferecer</button></div></div>'; }).join('')+'</div></div>';
+    }
+    h+='<div class="ped-sec">⏳ Lista de espera <small>'+(espera.length||'vazia')+'</small> <button class="btn ghost sm" id="le-novo" style="margin-left:auto">+ Incluir</button></div>';
+    h+=espera.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+espera.map(x=>'<div class="ped-row"><div class="ped-q">desde '+esc(dataBRsimples(x.criado_em))+'<small>'+(x.origem==='portal'?'pelo portal':'pela equipe')+'</small></div>'+
+      '<div class="ped-tx"><b>'+esc(nomeLE(x))+'</b> <span class="chip">'+esc(x.profissional_id?('com '+(nomeProfissional(x.profissional_id)||'profissional')):'qualquer profissional')+'</span>'+
+        (telLE(x)?'<div class="muted">'+esc(telLE(x))+'</div>':'')+((x.preferencia||x.ate)?'<div class="muted">'+esc([x.preferencia,x.ate?'até '+dataBRsimples(x.ate):''].filter(Boolean).join(' · '))+'</div>':'')+'</div>'+
+      '<div class="ag-ac"><button class="btn ghost sm" data-lew="'+esc(x.id)+'"'+(telLE(x)?'':' disabled')+'>Avisar</button><button class="btn primary sm" data-lee="'+esc(x.id)+'">Encaixar</button><button class="btn ghost sm" data-lex="'+esc(x.id)+'">Remover</button></div></div>').join('')+'</div></div>'
+      :'<div class="empty">Ninguém na lista de espera. Use "+ Incluir" ou o paciente entra pelo portal.</div>';
+  } else if(le.error&&/pep_lista_espera|does not exist|PGRST205|42P01/i.test(le.error.message+' '+(le.error.code||''))){
+    h+='<div class="ped-sec">⏳ Lista de espera</div><div class="empty">Para usar a lista de espera e a renovação de receita, rode o <b>etapa4_schema.sql</b> no Supabase.</div>'; }
+  ext.innerHTML=h;
+  // ações: receitas
+  ext.querySelectorAll('[data-rxa]').forEach(b=>b.onclick=()=>abrirPacientePorId(b.dataset.rxa,false));
+  const resolverRx=async(id,status,resposta)=>{ const {error}=await sb.from('pep_pedidos_receita').update({status,resposta,resolvido_em:new Date().toISOString(),resolvido_por:usuarioAtual}).eq('id',id);
+    if(error){ toast('Não consegui salvar: '+error.message,true); return; } const x=peds.find(p=>p.id===id);
+    registrarAcesso('portal',x&&x.paciente_id,'renovação de receita '+(status==='atendido'?'atendida':'recusada')); toast(status==='atendido'?'Pedido marcado como atendido ✓':'Pedido recusado'); contarPedidos(); renderMain(); };
+  ext.querySelectorAll('[data-rxok]').forEach(b=>b.onclick=()=>{ const r=prompt('Mensagem para o paciente (aparece no portal):','Receita disponível em Documentos.'); if(r===null) return; resolverRx(b.dataset.rxok,'atendido',r.trim()||null); });
+  ext.querySelectorAll('[data-rxno]').forEach(b=>b.onclick=()=>{ const r=prompt('Motivo para o paciente (aparece no portal):','Precisa de nova consulta para renovar.'); if(r===null) return; if(!r.trim()){ toast('Informe o motivo',true); return; } resolverRx(b.dataset.rxno,'recusado',r.trim()); });
+  if(!esperaOK) return;
+  // ações: lista de espera
+  const achar=id=>espera.find(x=>x.id===id);
+  const encaixar=(e,v)=>{ abrirNovaConsulta(); encaixeEsperaId=e.id;
+    if(e.paciente_id){ agConsultaPac={id:e.paciente_id,nome:nomeLE(e)}; $('ag-selecionado').innerHTML='Selecionado: <b>'+esc(nomeLE(e))+'</b>'; }
+    else { $('ag-avulso').checked=true; $('ag-avulso-campos').style.display=''; $('ag-cad').style.display='none'; $('ag-nome').value=e.nome||''; $('ag-tel').value=e.telefone||''; }
+    if(v){ $('ag-cdata').value=v.data; $('ag-hora').value=String(v.hora).slice(0,5); $('ag-dur').value=v.duracao_min||30; }
+    const pid=(v&&v.profissional_id)||e.profissional_id; if(pid&&!$('ag-prof-campo').hidden) $('ag-prof').value=pid; };
+  const avisar=(e,v)=>{ const prof=nomeProfissional((v&&v.profissional_id)||e.profissional_id)||((profCache&&profCache.nome)||'');
+    abrirWhats(telLE(e),'Olá, '+nomeCurto(nomeLE(e))+'! Você está na nossa lista de espera'+(prof?' para consulta com '+prof:'')+'. '+
+      (v?'Abriu um horário: '+quandoTxt(v,true)+'. Quer ficar com ele? Responda esta mensagem para confirmarmos.':'Temos horários disponíveis. Quer marcar? Responda esta mensagem.')); };
+  ext.querySelectorAll('[data-lew]').forEach(b=>b.onclick=()=>avisar(achar(b.dataset.lew)));
+  ext.querySelectorAll('[data-lee]').forEach(b=>b.onclick=()=>encaixar(achar(b.dataset.lee)));
+  ext.querySelectorAll('[data-lex]').forEach(b=>b.onclick=async()=>{ const e=achar(b.dataset.lex); if(!confirm('Tirar '+nomeLE(e)+' da lista de espera?')) return;
+    const {error}=await sb.from('pep_lista_espera').update({status:'removido',resolvido_em:new Date().toISOString()}).eq('id',e.id); if(error){ toast(error.message,true); return; } toast('Removido da lista'); renderMain(); });
+  ext.querySelectorAll('[data-vaga]').forEach(b=>b.onclick=()=>{ const v=vagas.find(x=>x.id===b.dataset.vaga), cands=espera.filter(e=>combina(e,v));
+    $('vg-tit').textContent='Oferecer a vaga de '+quandoTxt(v); $('vg-txt').textContent=(variosProfs()&&v.profissional_id?'Com '+nomeProfissional(v.profissional_id)+'. ':'')+(cands.length?'Quem está na lista de espera e combina com esta vaga (o mais antigo primeiro):':'Ninguém da lista de espera combina com esta vaga.');
+    $('vg-lista').innerHTML=cands.map(e=>'<div class="ped-row" style="padding:10px 0"><div class="ped-tx"><b>'+esc(nomeLE(e))+'</b><div class="muted">'+esc([telLE(e),e.preferencia,'desde '+dataBRsimples(e.criado_em)].filter(Boolean).join(' · '))+'</div></div>'+
+      '<div class="ag-ac"><button class="btn ghost sm" data-vgw="'+esc(e.id)+'"'+(telLE(e)?'':' disabled')+'>Avisar pelo WhatsApp</button><button class="btn primary sm" data-vge="'+esc(e.id)+'">Encaixar aqui</button></div></div>').join('');
+    $('vg-lista').querySelectorAll('[data-vgw]').forEach(x=>x.onclick=()=>avisar(achar(x.dataset.vgw),v));
+    $('vg-lista').querySelectorAll('[data-vge]').forEach(x=>x.onclick=()=>{ closeM('m-vaga'); encaixar(achar(x.dataset.vge),v); });
+    openM('m-vaga'); });
+  $('le-novo').onclick=()=>{ leSel=null; ['le-busca','le-nome','le-tel','le-pref','le-ate'].forEach(i=>$(i).value=''); $('le-res').innerHTML=''; $('le-sel').innerHTML='';
+    $('le-avulso').checked=false; $('le-avulso-campos').hidden=true;
+    $('le-prof').innerHTML='<option value="">Qualquer profissional</option>'+profsEquipe.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nome)+'</option>').join('');
+    openM('m-espera'); };
+}
+$('le-avulso').onchange=()=>{ $('le-avulso-campos').hidden=!$('le-avulso').checked; if($('le-avulso').checked){ leSel=null; $('le-sel').innerHTML=''; } };
+$('le-busca').addEventListener('input',()=>{ clearTimeout(leT); leT=setTimeout(async()=>{ const q=$('le-busca').value.trim(); if(q.length<2){ $('le-res').innerHTML=''; return; }
+  const {data}=await sb.from('pep_pacientes').select('id,nome,telefone,data_nascimento').ilike('nome','%'+q+'%').order('nome').limit(10);
+  $('le-res').innerHTML=(data||[]).map(p=>'<button class="ag-opt" data-lep="'+esc(p.id)+'">'+esc(p.nome)+(p.data_nascimento?' <span class="muted">· '+idade(p.data_nascimento)+'</span>':'')+'</button>').join('')||'<div class="muted" style="padding:4px">Nenhum paciente encontrado.</div>';
+  $('le-res').querySelectorAll('[data-lep]').forEach(b=>b.onclick=()=>{ const p=(data||[]).find(x=>x.id===b.dataset.lep); leSel=p; $('le-sel').innerHTML='Selecionado: <b>'+esc(p.nome)+'</b>'; $('le-res').innerHTML=''; $('le-busca').value=''; });
+},300); });
+$('le-salvar').onclick=async()=>{
+  const av=$('le-avulso').checked;
+  if(!av&&!leSel){ toast('Escolha um paciente ou marque "Sem cadastro"',true); return; }
+  if(av&&!$('le-nome').value.trim()){ toast('Informe o nome',true); return; }
+  const reg={paciente_id:av?null:leSel.id,nome:av?$('le-nome').value.trim():null,telefone:av?($('le-tel').value.trim()||null):(leSel.telefone||null),
+    profissional_id:$('le-prof').value||null,preferencia:$('le-pref').value.trim()||null,ate:$('le-ate').value||null,origem:'manual',criado_por:usuarioAtual};
+  const {error}=await sb.from('pep_lista_espera').insert(reg); if(error){ toast('Não consegui incluir: '+error.message,true); return; }
+  closeM('m-espera'); toast('Incluído na lista de espera ✓'); renderMain(); };
+
 // ---------- agenda da semana (arrastar para remarcar) ----------
 const CORES_PROF=['#0a6fbd','#7c3aed','#0f9d58','#e8590c','#c2185b','#00838f','#6d4c41'];
 const segundaDe=iso=>{ const d=new Date(iso+'T12:00:00'), w=(d.getDay()+6)%7; return addDiasISO(iso,-w); };
@@ -4890,7 +5014,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-03.5 · agenda da semana';
+const VERSAO='2026-12-11.1 · receitas e lista de espera';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);

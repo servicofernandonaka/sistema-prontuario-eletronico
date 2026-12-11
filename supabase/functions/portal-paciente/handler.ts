@@ -13,6 +13,9 @@
 //   horarios {sessao, de?, ate?}  |  marcar {sessao, data, hora, motivo?}
 //   documento {sessao, id}                          → link temporário (60 s) para baixar um documento DELE
 //   sair     {sessao}                               → desconecta este aparelho
+//   informe  {sessao, ano}                          → informe de pagamentos do ano (recibos), um por profissional
+//   receita  {sessao, profissional_id, medicamentos, observacao?} → pede renovação de receita
+//   espera_entrar {sessao, profissional_id?, preferencia?} | espera_sair {sessao, id} → lista de espera
 // Toda ação do paciente fica registrada em pep_portal_log (data, ação, resumo) para o médico ver na ficha.
 import { normalizarCfg, horariosDoDia, agoraSP, sha256, normalizarPreconsulta } from "../agenda-publica/handler.ts";
 
@@ -21,6 +24,8 @@ export type Convite = { id: string; owner_id: string; paciente_id: string; expir
 export type Sessao = { id: string; owner_id: string; paciente_id: string; expira_em: string; ultimo_uso: string; revogada: boolean };
 export type Consulta = { id: string; profissional_id: string | null; paciente_id: string | null; data: string; hora: string | null; duracao_min: number | null;
   status: string; tipo: string | null; preconsulta_em: string | null };
+export type Recibo = { id: string; profissional_id: string; numero: number; data: string; valor: number | string; referente: string; forma_pagamento: string | null;
+  paciente_nome: string; paciente_cpf: string | null; pagador_nome: string | null; pagador_cpf: string | null; prof_nome: string; prof_cpf: string; prof_crm: string | null; prof_uf_crm: string | null; cancelado: boolean };
 export type PacienteBusca = { id: string; nome: string | null; cpf: string | null; email: string | null; owner: string | null };
 export type Codigo = { id: string; expira_em: string; usado_em: string | null; tentativas: number; codigo_hash: string };
 export type Deps = {
@@ -45,6 +50,14 @@ export type Deps = {
   nomesProfissionais: (ids: string[]) => Promise<Record<string, string>>;              // nome do profissional (Dados para impressão)
   ocupados: (owner: string, de: string, ate: string) => Promise<{ data: string; hora: string | null; duracao_min: number | null }[]>;
   inserirConsulta: (row: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; conflito: boolean }>;
+  // informe anual, renovação de receita e lista de espera
+  recibosDoPaciente: (paciente: string, ano?: number) => Promise<Recibo[]>;
+  profissionaisClinica: () => Promise<{ id: string; nome: string }[]>;
+  pedidosReceita: (paciente: string) => Promise<{ id: string; profissional_id: string | null; medicamentos: string; status: string; resposta: string | null; criado_em: string }[]>;
+  inserirPedidoReceita: (row: Record<string, unknown>) => Promise<void>;
+  esperaDoPaciente: (paciente: string) => Promise<{ id: string; profissional_id: string | null; preferencia: string | null; status: string; criado_em: string }[]>;
+  inserirEspera: (row: Record<string, unknown>) => Promise<void>;
+  atualizarEspera: (id: string, patch: Record<string, unknown>) => Promise<void>;
   // entrada pela página aberta
   pacientesPorNascimento: (nasc: string) => Promise<PacienteBusca[]>;
   ownerPadrao: () => Promise<string | null>;                                 // a quem atribuir o registro de acesso (o mestre da clínica)
@@ -92,6 +105,20 @@ async function acharPaciente(d: Deps, cpf: unknown, nasc: unknown): Promise<Paci
 async function agendas(d: Deps) {
   return (await d.agendasAtivas()).map((a) => ({ owner: a.owner_id, slug: a.slug, cfg: normalizarCfg(a.config) }))
     .filter((a) => a.cfg.ativo).sort((x, y) => x.cfg.nome_publico.localeCompare(y.cfg.nome_publico, "pt-BR"));
+}
+
+// informe, receitas e lista de espera no início (cada parte falha sozinha se a tabela ainda não existir)
+async function extrasInicio(d: Deps, pac: string, nomes: Record<string, string>) {
+  const seguro = async <T>(f: () => Promise<T>, padrao: T) => { try { return await f(); } catch { return padrao; } };
+  const profs = await seguro(() => d.profissionaisClinica(), [] as { id: string; nome: string }[]);
+  const nomeDe = (id: string | null) => (id && (profs.find((x) => x.id === id)?.nome || nomes[id])) || "";
+  const recs = await seguro(() => d.recibosDoPaciente(pac), [] as Recibo[]);
+  const anos = [...new Set(recs.filter((r) => !r.cancelado).map((r) => +String(r.data).slice(0, 4)))].sort((a, b) => b - a);
+  const pedidos = (await seguro(() => d.pedidosReceita(pac), [] as any[])).slice(0, 10)
+    .map((x) => ({ id: x.id, criado_em: x.criado_em, medicamentos: x.medicamentos, status: x.status, resposta: x.resposta, medico: nomeDe(x.profissional_id) }));
+  const espera = (await seguro(() => d.esperaDoPaciente(pac), [] as any[])).filter((x) => x.status === "aguardando")
+    .map((x) => ({ id: x.id, criado_em: x.criado_em, preferencia: x.preferencia, medico: nomeDe(x.profissional_id) || "qualquer profissional" }));
+  return { recibos_anos: anos, pedidos_receita: pedidos, espera, profissionais: profs };
 }
 
 export async function handle(req: Request, d: Deps): Promise<Response> {
@@ -206,7 +233,8 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     return json(d, 200, { ok: true, nome: primeiroNome(p.nome), medico: uma?.nome_publico || "", agendamento: ags.length > 0,
       agendas: ags.map((a) => ({ slug: a.slug, medico: a.cfg.nome_publico, modo: a.cfg.modo, duracao_min: a.cfg.duracao_min })),
       modo: uma?.modo || "aprovar", duracao_min: uma?.duracao_min || 30,
-      proximas: prox.map(vistaConsulta), anteriores: ant.map(vistaConsulta), documentos: docs, acessos: (await d.acessos(p.id)).slice(0, 30) });
+      proximas: prox.map(vistaConsulta), anteriores: ant.map(vistaConsulta), documentos: docs, acessos: (await d.acessos(p.id)).slice(0, 30),
+      ...(await extrasInicio(d, p.id, nomes)) });
   }
 
   if (acao === "consulta" || acao === "preconsulta") {
@@ -257,6 +285,52 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     if (!r.ok) return json(d, r.conflito ? 409 : 500, { erro: r.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
     await log(status === "solicitada" ? "pediu uma consulta" : "marcou uma consulta", dataBR(data) + " " + fmt(hora) + (cfg.nome_publico ? " · " + cfg.nome_publico : ""));
     return json(d, 200, { ok: true, status, data, hora: fmt(hora), medico: cfg.nome_publico });
+  }
+
+  if (acao === "informe") {
+    const ano = Math.round(Number(b?.ano));
+    if (!(ano >= 2000 && ano <= +agora.data.slice(0, 4))) return json(d, 400, { erro: "ano_invalido" });
+    const recs = (await d.recibosDoPaciente(p.id, ano)).filter((r) => !r.cancelado && String(r.data).startsWith(String(ano)))
+      .sort((a, z) => (a.data + String(a.numero).padStart(6, "0")).localeCompare(z.data + String(z.numero).padStart(6, "0")));
+    if (!recs.length) return json(d, 404, { erro: "sem_recibos" });
+    const porProf: Record<string, Recibo[]> = {}; recs.forEach((r) => { (porProf[r.profissional_id] ||= []).push(r); });
+    const informes = Object.values(porProf).map((rs) => ({ prof_nome: rs[0].prof_nome, prof_cpf: rs[0].prof_cpf, prof_crm: rs[0].prof_crm, prof_uf_crm: rs[0].prof_uf_crm,
+      total: Math.round(rs.reduce((a, r) => a + Number(r.valor), 0) * 100) / 100,
+      itens: rs.map((r) => ({ data: r.data, numero: r.numero, referente: r.referente, valor: Number(r.valor), pagador_nome: r.pagador_nome, pagador_cpf: r.pagador_cpf })) }));
+    await log("gerou o informe de pagamentos", String(ano));
+    return json(d, 200, { ok: true, ano, paciente: { nome: recs[0].paciente_nome, cpf: recs[0].paciente_cpf }, informes });
+  }
+
+  if (acao === "receita") {
+    const profs = await d.profissionaisClinica(); const pid = String(b?.profissional_id || "");
+    if (!profs.some((x) => x.id === pid)) return json(d, 400, { erro: "profissional_invalido" });
+    const meds = String(b?.medicamentos || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 500);
+    if (meds.length < 3) return json(d, 400, { erro: "medicamentos_obrigatorio" });
+    const obs = String(b?.observacao || "").replace(/\s+/g, " ").trim().slice(0, 300);
+    const anteriores = await d.pedidosReceita(p.id);
+    if (anteriores.some((x) => x.status === "pendente")) return json(d, 409, { erro: "pedido_pendente" });
+    if (anteriores.filter((x) => Date.parse(x.criado_em) > agoraMs - 30 * DIA).length >= 3) return json(d, 429, { erro: "muitos_pedidos" });
+    await d.inserirPedidoReceita({ paciente_id: p.id, profissional_id: pid, medicamentos: meds, observacao: obs || null, status: "pendente", criado_em: agoraISO });
+    await log("pediu renovação de receita", profs.find((x) => x.id === pid)?.nome || null);
+    return json(d, 200, { ok: true });
+  }
+
+  if (acao === "espera_entrar" || acao === "espera_sair") {
+    const minha = await d.esperaDoPaciente(p.id);
+    if (acao === "espera_sair") {
+      const e = minha.find((x) => x.id === String(b?.id || "") && x.status === "aguardando");
+      if (!e) return json(d, 404, { erro: "nao_encontrado" });
+      await d.atualizarEspera(e.id, { status: "removido", resolvido_em: agoraISO });
+      await log("saiu da lista de espera");
+      return json(d, 200, { ok: true });
+    }
+    if (minha.some((x) => x.status === "aguardando")) return json(d, 409, { erro: "ja_na_lista" });
+    const pid = String(b?.profissional_id || "");
+    if (pid && !(await d.profissionaisClinica()).some((x) => x.id === pid)) return json(d, 400, { erro: "profissional_invalido" });
+    const pref = String(b?.preferencia || "").replace(/\s+/g, " ").trim().slice(0, 120);
+    await d.inserirEspera({ paciente_id: p.id, telefone: p.telefone, profissional_id: pid || null, preferencia: pref || null, origem: "portal", status: "aguardando", criado_em: agoraISO });
+    await log("entrou na lista de espera", pref || null);
+    return json(d, 200, { ok: true });
   }
 
   if (acao === "documento") {

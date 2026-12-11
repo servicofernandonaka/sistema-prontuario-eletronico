@@ -161,4 +161,43 @@ r = await chamar({ acao: "horarios", sessao: S9, slug: "slugOutra0001" }); ok(r.
 r = await chamar({ acao: "marcar", sessao: S9, slug: "slugOutra0001", data: "2026-12-08", hora: "08:00" });
 const nv = db.agenda.at(-1); ok(r.s === 200 && r.j.status === "marcada" && nv.profissional_id === OUTRO && r.j.medico === "Dra. Outra", "marca com a profissional escolhida (e no modo dela)");
 r = await chamar({ acao: "marcar", sessao: S9, slug: "slugInativo01", data: "2026-12-08", hora: "09:00" }); ok(r.s === 404, "não marca em agenda desligada");
+// ---------- informe anual, renovação de receita e lista de espera ----------
+db.recibos = [{ id: "r1", profissional_id: DR, numero: 1, data: "2026-03-10", valor: "400.00", referente: "consulta", paciente_id: "p1", paciente_nome: "Maria Aparecida", paciente_cpf: "12345678909", pagador_nome: null, pagador_cpf: null, prof_nome: "Dr. Teste", prof_cpf: "11144477735", prof_crm: "1", prof_uf_crm: "SP", cancelado: false },
+  { id: "r2", profissional_id: DR, numero: 2, data: "2026-06-10", valor: "300.00", referente: "consulta", paciente_id: "p1", paciente_nome: "Maria Aparecida", paciente_cpf: "12345678909", pagador_nome: "Filho", pagador_cpf: "52998224725", prof_nome: "Dr. Teste", prof_cpf: "11144477735", prof_crm: "1", prof_uf_crm: "SP", cancelado: false },
+  { id: "r3", profissional_id: DR, numero: 3, data: "2026-07-10", valor: "999.00", referente: "consulta", paciente_id: "p1", paciente_nome: "Maria Aparecida", paciente_cpf: "12345678909", pagador_nome: null, pagador_cpf: null, prof_nome: "Dr. Teste", prof_cpf: "11144477735", prof_crm: "1", prof_uf_crm: "SP", cancelado: true },
+  { id: "r4", profissional_id: OUTRO, numero: 1, data: "2026-05-01", valor: "250.00", referente: "consulta", paciente_id: "p1", paciente_nome: "Maria Aparecida", paciente_cpf: "12345678909", pagador_nome: null, pagador_cpf: null, prof_nome: "Dra. Outra", prof_cpf: "52998224725", prof_crm: "2", prof_uf_crm: "SP", cancelado: false },
+  { id: "r5", profissional_id: DR, numero: 4, data: "2025-12-01", valor: "100.00", referente: "consulta", paciente_id: "p1", paciente_nome: "Maria Aparecida", paciente_cpf: "12345678909", pagador_nome: null, pagador_cpf: null, prof_nome: "Dr. Teste", prof_cpf: "11144477735", prof_crm: "1", prof_uf_crm: "SP", cancelado: false },
+  { id: "r6", profissional_id: DR, numero: 5, data: "2026-02-01", valor: "500.00", referente: "consulta", paciente_id: "p2", paciente_nome: "José", paciente_cpf: null, pagador_nome: null, pagador_cpf: null, prof_nome: "Dr. Teste", prof_cpf: "11144477735", prof_crm: "1", prof_uf_crm: "SP", cancelado: false }];
+db.pedidosRec = []; db.espera = [];
+Object.assign(deps, {
+  recibosDoPaciente: async (pac, ano) => db.recibos.filter((r) => r.paciente_id === pac && !r.cancelado && (!ano || r.data.startsWith(String(ano)))),
+  profissionaisClinica: async () => [{ id: DR, nome: "Dr. Teste" }, { id: OUTRO, nome: "Dra. Outra" }],
+  pedidosReceita: async (pac) => db.pedidosRec.filter((x) => x.paciente_id === pac).slice().reverse(),
+  inserirPedidoReceita: async (row) => { db.pedidosRec.push({ id: "pr" + ++seq, resposta: null, ...row }); },
+  esperaDoPaciente: async (pac) => db.espera.filter((x) => x.paciente_id === pac),
+  inserirEspera: async (row) => { db.espera.push({ id: "e" + ++seq, ...row }); },
+  atualizarEspera: async (id, patch) => Object.assign(db.espera.find((x) => x.id === id), patch) });
+r = await chamar({ acao: "inicio", sessao: S9 });
+ok(r.j.recibos_anos.join() === "2026,2025" && r.j.profissionais.length === 2, "início traz os anos com recibos e os profissionais");
+r = await chamar({ acao: "informe", sessao: S9, ano: 2026 });
+const infDr = r.j.informes?.find((x) => x.prof_nome === "Dr. Teste");
+ok(r.s === 200 && r.j.informes.length === 2 && infDr.total === 700 && infDr.itens.length === 2 && infDr.itens[1].pagador_nome === "Filho", "informe 2026: um por profissional, sem cancelados, com quem pagou");
+ok(!JSON.stringify(r.j).includes("José"), "informe não traz recibo de outro paciente");
+ok(db.log.at(-1).acao === "gerou o informe de pagamentos", "informe registrado no histórico");
+r = await chamar({ acao: "informe", sessao: S9, ano: 2019 }); ok(r.s === 404, "ano sem recibos: avisa");
+r = await chamar({ acao: "informe", sessao: S9, ano: 2099 }); ok(r.s === 400, "ano inválido");
+r = await chamar({ acao: "receita", sessao: S9, profissional_id: "intruso", medicamentos: "Losartana" }); ok(r.s === 400, "receita: profissional precisa ser da clínica");
+r = await chamar({ acao: "receita", sessao: S9, profissional_id: DR, medicamentos: "" }); ok(r.s === 400 && r.j.erro === "medicamentos_obrigatorio", "receita: precisa dizer os remédios");
+r = await chamar({ acao: "receita", sessao: S9, profissional_id: DR, medicamentos: "Losartana 50 mg\nMetformina 850 mg", observacao: "acabando" });
+ok(r.s === 200 && db.pedidosRec[0].status === "pendente" && db.pedidosRec[0].profissional_id === DR && db.pedidosRec[0].medicamentos.includes("Metformina"), "pede renovação de receita");
+r = await chamar({ acao: "receita", sessao: S9, profissional_id: DR, medicamentos: "Outro" }); ok(r.s === 409, "um pedido pendente por vez");
+db.pedidosRec[0].status = "atendido"; await chamar({ acao: "receita", sessao: S9, profissional_id: DR, medicamentos: "Remédio B" }); db.pedidosRec.at(-1).status = "recusado";
+r = await chamar({ acao: "receita", sessao: S9, profissional_id: OUTRO, medicamentos: "Remédio C" }); db.pedidosRec.at(-1).status = "atendido";
+r = await chamar({ acao: "receita", sessao: S9, profissional_id: DR, medicamentos: "Remédio D" }); ok(r.s === 429, "no máximo 3 pedidos em 30 dias");
+r = await chamar({ acao: "inicio", sessao: S9 }); ok(r.j.pedidos_receita.length === 3 && r.j.pedidos_receita[0].medico, "paciente acompanha os pedidos com o nome do profissional");
+r = await chamar({ acao: "espera_entrar", sessao: S9, profissional_id: OUTRO, preferencia: "manhãs" });
+ok(r.s === 200 && db.espera[0].origem === "portal" && db.espera[0].profissional_id === OUTRO && db.espera[0].status === "aguardando", "entra na lista de espera pelo portal");
+r = await chamar({ acao: "espera_entrar", sessao: S9 }); ok(r.s === 409, "não entra duas vezes");
+r = await chamar({ acao: "inicio", sessao: S9 }); ok(r.j.espera.length === 1 && r.j.espera[0].medico === "Dra. Outra", "vê que está na lista");
+r = await chamar({ acao: "espera_sair", sessao: S9, id: db.espera[0].id }); ok(r.s === 200 && db.espera[0].status === "removido", "sai da lista");
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);

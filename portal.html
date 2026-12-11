@@ -18,8 +18,8 @@
   .top h1{margin:0;font-size:21px;font-weight:800}.top p{margin:2px 0 0;opacity:.9;font-size:14px}
   .top.err{background:linear-gradient(125deg,#9b1c1c,#c62828)}
   .bd{padding:18px 20px 20px}
-  .abas{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:#f1f6fb;border-bottom:1px solid var(--line);padding:6px}
-  .abas button{margin:0;padding:9px 4px;font-size:13px;font-weight:700;border-radius:12px;background:transparent;color:var(--mut);box-shadow:none;border:0}
+  .abas{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:#f1f6fb;border-bottom:1px solid var(--line);padding:6px}
+  .abas button{margin:0;padding:9px 2px;font-size:12px;font-weight:700;border-radius:12px;background:transparent;color:var(--mut);box-shadow:none;border:0}
   .abas button.on{background:#fff;color:var(--brand);box-shadow:0 2px 8px -3px rgba(17,42,68,.25)}
   .abas button span{display:block;font-size:18px;line-height:1.2}
   h2{font-size:15px;margin:18px 0 8px}h2:first-child{margin-top:0}
@@ -51,6 +51,10 @@
   .rodape{text-align:center;font-size:12.5px;color:var(--mut);margin:18px 0 6px}
   .nota a{color:var(--brand)}
   .navp{text-align:center;font-size:14px;margin:14px 0 4px}.navp a{color:#0a6fbd;font-weight:700;text-decoration:none;margin:0 8px;display:inline-block;padding:6px 4px}
+  select.f,textarea.f{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
+  textarea.f{min-height:80px;resize:vertical;letter-spacing:0}
+  .caixa{border:1px dashed var(--line);border-radius:16px;padding:14px;margin-top:16px;background:#f8fbfe}
+  .caixa h3{margin:0 0 4px;font-size:15px}.caixa p{margin:0;font-size:13.5px;color:var(--mut)}
   [hidden]{display:none!important}
   .pc,.fpc .nota{text-align:left}
   .fpc button{margin-top:12px}
@@ -64,6 +68,7 @@
       <button type="button" data-aba="consultas"><span>🗓️</span>Consultas</button>
       <button type="button" data-aba="marcar"><span>➕</span>Marcar</button>
       <button type="button" data-aba="documentos"><span>📄</span>Documentos</button>
+      <button type="button" data-aba="receitas"><span>💊</span>Receitas</button>
       <button type="button" data-aba="acessos"><span>🔐</span>Acessos</button>
     </div>
     <div class="bd" id="bd"></div>
@@ -194,7 +199,7 @@ function carregar() {
 Array.prototype.forEach.call(abas.querySelectorAll("button"), function (b) { b.onclick = function () { mostrar(b.dataset.aba); }; });
 function mostrar(aba) {
   abaAtual = aba; Array.prototype.forEach.call(abas.querySelectorAll("button"), function (b) { b.classList.toggle("on", b.dataset.aba === aba); });
-  limpa(bd); ({ consultas: abaConsultas, marcar: abaMarcar, documentos: abaDocumentos, acessos: abaAcessos })[aba]();
+  limpa(bd); ({ consultas: abaConsultas, marcar: abaMarcar, documentos: abaDocumentos, receitas: abaReceitas, acessos: abaAcessos })[aba]();
 }
 var ST = { solicitada: ["Aguardando o consultório", "warn"], marcada: ["Marcada", ""], confirmada: ["Confirmada ✓", "ok"], atendida: ["Atendida", "ok"], faltou: ["Não compareceu", "err"], cancelada: ["Cancelada", "mut"] };
 function abaConsultas() {
@@ -237,8 +242,32 @@ function preconsulta(c) {
 }
 // ---------- marcar ----------
 var agEscolhida = null;
+function caixaEspera() {
+  var cx = el("div", null, "caixa"), esp = (dados.espera || [])[0];
+  if (esp) {
+    cx.appendChild(el("h3", "⏳ Você está na lista de espera"));
+    cx.appendChild(el("p", "Com " + esp.medico + (esp.preferencia ? " · " + esp.preferencia : "") + ". Se abrir um horário antes, o consultório avisa você pelo WhatsApp."));
+    var s1 = el("button", "Sair da lista de espera", "sec"); s1.onclick = function () { s1.disabled = true;
+      chamar("espera_sair", { id: esp.id }).then(function () { carregar(); }).catch(function (e) { s1.disabled = false; if (e.message !== "sessao") semRede(); }); }; cx.appendChild(s1);
+    return cx;
+  }
+  var profs = dados.profissionais || []; if (!profs.length) return null;
+  cx.appendChild(el("h3", "⏳ Quer ser avisado se abrir um horário antes?"));
+  cx.appendChild(el("p", "Entre na lista de espera. Quando alguém desmarcar, o consultório avisa você pelo WhatsApp."));
+  var sp = el("select", null, "f"); sp.style.marginTop = "10px"; var o0 = el("option", "Com qualquer profissional"); o0.value = ""; sp.appendChild(o0);
+  profs.forEach(function (x) { var o = el("option", "Com " + x.nome); o.value = x.id; sp.appendChild(o); }); if (agEscolhida) { var pa = profs.find(function (x) { return x.nome === agEscolhida.medico; }); if (pa) sp.value = pa.id; }
+  cx.appendChild(sp);
+  var pr = el("input", null, "f"); pr.placeholder = "Preferência (opcional): ex.: manhãs, terças"; pr.maxLength = 120; pr.style.marginTop = "8px"; pr.style.fontSize = "16px"; pr.style.letterSpacing = "0"; cx.appendChild(pr);
+  var bt = el("button", "Entrar na lista de espera", "sec"); cx.appendChild(bt);
+  bt.onclick = function () { bt.disabled = true;
+    chamar("espera_entrar", { profissional_id: sp.value, preferencia: pr.value }).then(function (r) {
+      if (r.s === 200) { alert("Pronto! Você está na lista de espera."); carregar(); return; } bt.disabled = false; alert(r.j.erro === "ja_na_lista" ? "Você já está na lista de espera." : "Não foi possível agora.");
+    }).catch(function (e) { bt.disabled = false; if (e.message !== "sessao") semRede(); }); };
+  return cx;
+}
 function abaMarcar() {
-  if (!dados.agendamento) { bd.appendChild(el("div", "No momento o agendamento pelo portal está desligado. Fale com o consultório para marcar.", "vazio")); return; }
+  if (!dados.agendamento) { bd.appendChild(el("div", "No momento o agendamento pelo portal está desligado. Fale com o consultório para marcar.", "vazio")); var ce0 = caixaEspera(); if (ce0) bd.appendChild(ce0); return; }
+  setTimeout(function () { var ce = caixaEspera(); if (ce && abaAtual === "marcar") bd.appendChild(ce); }, 0);
   var ags = dados.agendas || [];
   if (ags.length === 1) agEscolhida = ags[0];
   if (!agEscolhida || !ags.some(function (a) { return a.slug === agEscolhida.slug; })) {
@@ -278,7 +307,49 @@ function abaMarcar() {
   }).catch(function (e) { if (e.message !== "sessao") { cx.className = "vazio"; cx.textContent = "Sem conexão. Tente de novo."; } });
 }
 // ---------- documentos ----------
+function caixaInforme() {
+  var anos = dados.recibos_anos || []; if (!anos.length) return null;
+  var cx = el("div", null, "caixa"); cx.appendChild(el("h3", "🧾 Informe para o Imposto de Renda"));
+  cx.appendChild(el("p", "A soma dos recibos do ano, por profissional, para a sua declaração."));
+  var sel = el("select", null, "f"); sel.style.marginTop = "10px"; anos.forEach(function (a) { var o = el("option", "Ano-calendário " + a); o.value = a; sel.appendChild(o); }); cx.appendChild(sel);
+  var b = el("button", "Gerar informe", "sec"); cx.appendChild(b);
+  b.onclick = function () {
+    var w = window.open("", "_blank"); if (w) w.document.write("<p style='font-family:sans-serif'>Gerando o informe…</p>");
+    b.disabled = true;
+    chamar("informe", { ano: +sel.value }).then(function (r) { b.disabled = false;
+      if (!(r.s === 200 && r.j.ok)) { if (w) w.close(); alert(r.j.erro === "sem_recibos" ? "Não há recibos neste ano." : "Não foi possível gerar agora."); return; }
+      var html = htmlInforme(r.j); if (w) { w.document.open(); w.document.write(html); w.document.close(); setTimeout(function () { try { w.print(); } catch (e) {} }, 400); }
+      else { var bl = new Blob([html], { type: "text/html" }); location.href = URL.createObjectURL(bl); }
+    }).catch(function (e) { b.disabled = false; if (w) w.close(); if (e.message !== "sessao") semRede(); });
+  };
+  return cx;
+}
+function escH(t) { return String(t == null ? "" : t).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+function cpfF(c) { c = String(c || "").replace(/\D/g, ""); return c.length === 11 ? c.slice(0, 3) + "." + c.slice(3, 6) + "." + c.slice(6, 9) + "-" + c.slice(9) : c; }
+function reais(v) { return "R$ " + Number(v || 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function htmlInforme(j) {
+  var p = j.paciente, hoje = new Date().toLocaleDateString("pt-BR");
+  var blocos = j.informes.map(function (inf) {
+    var crm = inf.prof_crm ? "CRM" + (inf.prof_uf_crm ? "-" + inf.prof_uf_crm : "") + " " + inf.prof_crm : "";
+    return "<section><h1>Informe de pagamentos — " + j.ano + "</h1>" +
+      "<p>Declaro, para fins de Imposto de Renda, que recebi de <b>" + escH(p.nome) + "</b>" + (p.cpf ? " (CPF " + cpfF(p.cpf) + ")" : "") + ", no ano-calendário de " + j.ano +
+      ", a importância total de <b>" + reais(inf.total) + "</b>, referente a serviços de saúde, conforme os recibos abaixo.</p>" +
+      "<table><thead><tr><th>Data</th><th>Recibo</th><th>Referente a</th><th>Pago por</th><th class='v'>Valor</th></tr></thead><tbody>" +
+      inf.itens.map(function (i) { return "<tr><td>" + new Date(i.data + "T12:00:00").toLocaleDateString("pt-BR") + "</td><td>nº " + String(i.numero).padStart(4, "0") + "</td><td>" + escH(i.referente) +
+        "</td><td>" + (i.pagador_nome ? escH(i.pagador_nome) + (i.pagador_cpf ? " (CPF " + cpfF(i.pagador_cpf) + ")" : "") : "o(a) próprio(a) paciente") + "</td><td class='v'>" + reais(i.valor) + "</td></tr>"; }).join("") +
+      "<tr class='t'><td colspan='4'>Total</td><td class='v'>" + reais(inf.total) + "</td></tr></tbody></table>" +
+      "<div class='ass'><div class='linha'></div><b>" + escH(inf.prof_nome) + "</b><br>CPF " + cpfF(inf.prof_cpf) + (crm ? " · " + escH(crm) : "") + "</div>" +
+      "<p class='rod'>Gerado pelo Portal do Paciente em " + hoje + ". Os recibos individuais, com a assinatura do profissional, comprovam cada pagamento.</p></section>";
+  }).join("");
+  return "<!doctype html><html lang='pt-BR'><head><meta charset='utf-8'><title>Informe de pagamentos " + j.ano + "</title><style>" +
+    "body{font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#13293f;margin:0;padding:24px;line-height:1.5}section{max-width:760px;margin:0 auto 40px;page-break-after:always}" +
+    "h1{font-size:20px;letter-spacing:.04em;text-align:center;margin:0 0 18px}table{width:100%;border-collapse:collapse;font-size:13px;margin:14px 0}th,td{border-bottom:1px solid #d8e3ef;padding:6px 8px;text-align:left}" +
+    "th{font-size:11px;color:#5e7490;text-transform:uppercase}.v{text-align:right;white-space:nowrap}tr.t td{font-weight:800;border-top:2px solid #13293f}" +
+    ".ass{text-align:center;margin-top:60px}.linha{width:300px;border-top:1px solid #13293f;margin:0 auto 6px}.rod{font-size:11px;color:#5e7490;text-align:center;margin-top:30px}" +
+    "@media print{body{padding:0}}</style></head><body>" + blocos + "</body></html>";
+}
 function abaDocumentos() {
+  var ci = caixaInforme(); if (ci) { bd.appendChild(ci); ci.style.marginTop = "0"; }
   bd.appendChild(el("h2", "Seus documentos"));
   if (!dados.documentos.length) { bd.appendChild(el("div", "Nenhum documento ainda. Receitas, pedidos de exame e atestados enviados pelo consultório aparecem aqui.", "vazio")); return; }
   var box = el("div");
@@ -289,6 +360,40 @@ function abaDocumentos() {
         .catch(function (e) { b.disabled = false; if (e.message !== "sessao") semRede(); }); };
     l.appendChild(t); l.appendChild(b); box.appendChild(l); });
   bd.appendChild(box);
+}
+// ---------- receitas (renovação) ----------
+var ST_REC = { pendente: ["Aguardando o profissional", "warn"], atendido: ["Atendido ✓", "ok"], recusado: ["Não renovado", "err"] };
+function abaReceitas() {
+  var profs = dados.profissionais || [], peds = dados.pedidos_receita || [];
+  var pend = peds.some(function (x) { return x.status === "pendente"; });
+  bd.appendChild(el("h2", "Pedir renovação de receita"));
+  if (!profs.length) { bd.appendChild(el("div", "Por enquanto este pedido não está disponível. Fale com o consultório.", "vazio")); }
+  else if (pend) { bd.appendChild(el("p", "Você já tem um pedido aguardando. Quando ele for respondido, você poderá fazer outro.", "nota")); }
+  else {
+    bd.appendChild(el("p", "Para remédios de uso contínuo que você já usa. O profissional avalia o pedido e, se puder renovar, a receita aparece em Documentos. Alguns remédios exigem nova consulta.", "nota"));
+    var l1 = el("label", "Com qual profissional?", "f"); bd.appendChild(l1);
+    var sp = el("select", null, "f"); profs.forEach(function (x) { var o = el("option", x.nome); o.value = x.id; sp.appendChild(o); }); bd.appendChild(sp);
+    var l2 = el("label", "Quais remédios você precisa renovar?", "f"); bd.appendChild(l2);
+    var md = el("textarea", null, "f"); md.placeholder = "Ex.: Losartana 50 mg, 1 comprimido de manhã"; md.maxLength = 500; bd.appendChild(md);
+    var l3 = el("label", "Recado (opcional)", "f"); bd.appendChild(l3);
+    var ob = el("input", null, "f"); ob.maxLength = 300; ob.style.fontSize = "16px"; ob.style.letterSpacing = "0"; bd.appendChild(ob);
+    var msg = el("div", "", "msg"); bd.appendChild(msg);
+    var bt = el("button", "Pedir renovação", "verde"); bd.appendChild(bt);
+    bt.onclick = function () { msg.textContent = "";
+      if (md.value.trim().length < 3) { msg.textContent = "Escreva quais remédios precisa renovar."; md.focus(); return; }
+      bt.disabled = true;
+      chamar("receita", { profissional_id: sp.value, medicamentos: md.value, observacao: ob.value }).then(function (r) { bt.disabled = false;
+        if (r.s === 200 && r.j.ok) { alert("Pedido enviado! Você será avisado quando o profissional responder."); abaAtual = "receitas"; carregar(); return; }
+        msg.textContent = { pedido_pendente: "Você já tem um pedido aguardando.", muitos_pedidos: "Você já fez 3 pedidos nos últimos 30 dias. Fale com o consultório." }[r.j.erro] || "Não foi possível agora. Tente de novo.";
+      }).catch(function (e) { bt.disabled = false; if (e.message !== "sessao") semRede(); }); };
+  }
+  if (peds.length) {
+    bd.appendChild(el("h2", "Seus pedidos")); var box = el("div");
+    peds.forEach(function (x) { var l = el("div", null, "lin"), t = el("div"); t.appendChild(el("b", x.medicamentos.split("\n")[0].slice(0, 80)));
+      t.appendChild(el("small", new Date(x.criado_em).toLocaleDateString("pt-BR") + (x.medico ? " · " + x.medico : "") + (x.resposta ? " · " + x.resposta : "")));
+      var st = ST_REC[x.status] || [x.status, ""]; l.appendChild(t); l.appendChild(el("span", st[0], "tag " + st[1])); box.appendChild(l); });
+    bd.appendChild(box);
+  }
 }
 // ---------- acessos ----------
 function abaAcessos() {
