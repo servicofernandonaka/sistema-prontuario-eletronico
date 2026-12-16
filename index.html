@@ -2186,17 +2186,112 @@ function linhaConsulta(a){
       (a.tipo?' <span class="chip">'+esc(a.tipo)+'</span>':'')+
       (variosProfs()&&!agendaProf&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+
       (a.origem&&a.origem!=='manual'?' <span class="chip" style="background:#e9f6ff">via '+esc(a.origem)+'</span>':'')+
-      ' '+chipPreconsulta(a)+
+      ' '+chipPreconsulta(a)+' '+chipPagamento(a)+
       (a.telefone?'<div class="muted" style="font-size:12px">'+esc(a.telefone)+'</div>':'')+
       (a.observacao?'<div class="muted" style="font-size:12px">'+esc(a.observacao)+'</div>':'')+'</div>'+
     '<div class="ag-badge" style="color:'+st.cor+';background:'+st.bg+'">'+st.rot+'</div>'+
     '<div class="ag-ac">'+
       (vinc&&!cancel&&ehClinico()?'<button class="btn ghost sm" data-atend="'+esc(a.paciente_id)+'">Atender</button>':'')+
       (!vinc&&!cancel?'<button class="btn ghost sm" data-vinc="'+esc(a.id)+'">Vincular</button>':'')+
+      (temPagamento(a)?'<button class="btn ghost sm" data-pag="'+esc(a.id)+'" title="Pagamento desta consulta">💳</button>':'')+
+      (podeLembrarEmail(a)?'<button class="btn ghost sm" data-lemb="'+esc(a.id)+'" title="Enviar lembrete por e-mail">✉️</button>':'')+
       '<select class="f ag-status" data-st="'+esc(a.id)+'" style="width:auto;padding:5px 8px;font-size:12px">'+
         Object.keys(STATUS_AG).map(k=>'<option value="'+k+'"'+(k===a.status?' selected':'')+'>'+STATUS_AG[k].rot+'</option>').join('')+'</select>'+
       '<button class="btn ghost sm" data-del="'+esc(a.id)+'" title="Remover da agenda">✕</button>'+
     '</div></div>';
+}
+// ---------- etapa 6: pagamento (Pix do Asaas) e lembrete por e-mail ----------
+const PAG_ST={aguardando:{rot:'Pix pendente',cor:'#b26a00',bg:'#fff4e0'},opcional:{rot:'Paga no dia ou Pix',cor:'#5e7490',bg:'#eef2f7'},
+  pago:{rot:'Pago ✓',cor:'#17995c',bg:'#e6f7ef'},pago_no_local:{rot:'Pago no local ✓',cor:'#17995c',bg:'#e6f7ef'},vencido:{rot:'Pix vencido',cor:'#c62828',bg:'#fdecec'},
+  devolver:{rot:'A devolver',cor:'#c62828',bg:'#fdecec'},estorno_em_andamento:{rot:'Devolução em andamento',cor:'#b26a00',bg:'#fff4e0'},
+  estornado:{rot:'Devolvido',cor:'#8a8a8a',bg:'#eef0f2'},estornado_parcial:{rot:'Devolvido em parte',cor:'#8a8a8a',bg:'#eef0f2'},estorno_negado:{rot:'Devolução negada',cor:'#c62828',bg:'#fdecec'}};
+const reaisBR=v=>(Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const temPagamento=a=>!!(a&&(a.pagamento_status||Number(a.valor)>0||a.asaas_cobranca_id));
+function chipPagamento(a){
+  if(!a) return ''; let h='';
+  if(a.modalidade==='teleconsulta'&&!/teleconsulta/i.test(a.tipo||'')) h+='<span class="chip" style="background:#e6f1fb;color:#0a6fbd">🎥 Teleconsulta</span> ';
+  const p=PAG_ST[a.pagamento_status]; if(!p) return h;
+  return h+'<span class="chip" style="color:'+p.cor+';background:'+p.bg+'" title="Pagamento">💳 '+esc(p.rot)+(Number(a.valor)>0&&a.pagamento_status!=='pago'?' · '+esc(reaisBR(a.valor)):'')+'</span>'; }
+function podeLembrarEmail(a){ return !!a&&(a.status==='marcada'||a.status==='confirmada')&&a.data>=hojeISO(); }
+async function chamarFuncaoEquipe(nome,corpo){
+  const {data,error}=await sb.functions.invoke(nome,{body:corpo});
+  if(!error) return data||{};
+  let j={}; try{ j=await error.context.json(); }catch(e){}
+  const st=error.context&&error.context.status;
+  const MSG={mfa_necessario:'entre com a verificação em duas etapas para usar pagamentos',login_necessario:'sessão expirada, entre de novo',so_mestre:'só a conta mestre pode ver isto',
+    sem_permissao:'só a conta mestre ou o profissional da consulta pode devolver',nada_a_devolver:'esta consulta não tem Pix pago para devolver',pagamento_indisponivel:'o Pix ainda não está ligado (falta a chave do Asaas no Supabase)',
+    chave_asaas_invalida:'a chave do Asaas foi recusada',so_no_teste:'isto só funciona no modo de teste',sem_pix:'esta consulta ainda não tem Pix gerado',
+    asaas_recusou:'o Asaas recusou'+(j.detalhe?': '+j.detalhe:''),sem_email:'o paciente não tem e-mail cadastrado',consulta_inativa:'a consulta não está marcada',consulta_passou:'a consulta já passou',nao_encontrada:'consulta não encontrada'};
+  throw new Error(MSG[j.erro]||(st===404&&!j.erro?'a função ainda não foi publicada no Supabase':(j.erro||error.message||'erro')));
+}
+function ligarPagamentos(box,lista){
+  const achar=id=>lista.find(x=>x.id===id);
+  box.querySelectorAll('[data-pag]').forEach(b=>b.onclick=()=>abrirPagamento(achar(b.dataset.pag)));
+  box.querySelectorAll('[data-lemb]').forEach(b=>b.onclick=async()=>{ const a=achar(b.dataset.lemb); if(!a) return;
+    if(!confirm('Enviar agora o lembrete por e-mail para '+nomeDaConsulta(a)+'? Ele leva os botões para confirmar ou remarcar.')) return;
+    b.disabled=true; try{ await chamarFuncaoEquipe('lembrete-email',{agenda_id:a.id}); toast('Lembrete por e-mail enviado ✓'); renderMain(); }
+    catch(e){ toast('Não enviei: '+e.message,true); b.disabled=false; } });
+}
+function abrirPagamento(a){
+  if(!a) return;
+  const p=PAG_ST[a.pagamento_status], dt=v=>v?new Date(v).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+  const linha=(r,v)=>v?'<div style="display:flex;gap:10px;padding:6px 0;border-bottom:1px solid var(--line)"><span class="muted" style="flex:0 0 42%">'+esc(r)+'</span><b style="font-weight:600">'+esc(v)+'</b></div>':'';
+  const podeDevolver=!!a.asaas_cobranca_id&&['pago','devolver','estorno_negado'].includes(a.pagamento_status)&&(papelAtual==='mestre'||(papelAtual==='profissional'&&a.profissional_id===usuarioAtual));
+  const semPix=!a.asaas_cobranca_id||['aguardando','opcional','vencido'].includes(a.pagamento_status);
+  let corpo='<div style="font-size:14px">'+
+    linha('Paciente',nomeDaConsulta(a))+linha('Consulta',quandoTxt(a)+(a.modalidade==='teleconsulta'?' · teleconsulta':' · presencial'))+
+    linha('Valor',Number(a.valor)>0?reaisBR(a.valor):'')+linha('Situação',p?p.rot:'sem cobrança')+
+    linha('Pago em',dt(a.pago_em))+linha('Valor pago',a.valor_pago?reaisBR(a.valor_pago):'')+linha('Líquido (após a taxa do Asaas)',a.valor_liquido?reaisBR(a.valor_liquido):'')+
+    linha('Devolução pedida em',dt(a.estorno_pedido_em))+linha('Devolvido em',dt(a.estornado_em))+linha('Valor devolvido',a.valor_estornado?reaisBR(a.valor_estornado):'')+linha('Motivo',a.estorno_motivo||'')+
+    '</div>';
+  if(a.pagamento_status==='devolver') corpo+='<div class="ag-bloq" style="margin-top:10px">A consulta foi cancelada ou o paciente faltou depois de pagar. Pela regra combinada, remarque a consulta (o pagamento volta a valer) ou devolva o Pix.</div>';
+  if(a.pagamento_status==='estorno_negado') corpo+='<div class="ag-bloq" style="margin-top:10px">O Asaas negou a devolução. Confira o saldo da conta e tente de novo.</div>';
+  if(podeDevolver) corpo+='<div class="muted" style="font-size:12.5px;margin-top:10px">Ao devolver, o Asaas manda o valor de volta para o Pix de quem pagou. A taxa do Pix não volta para você e precisa haver saldo na conta.</div>';
+  const bts=[];
+  if(a.asaas_cobranca_id) bts.push('<button class="btn ghost" id="pg-sync">Atualizar pelo Asaas</button>');
+  if(a.asaas_cobranca_id&&['aguardando','vencido'].includes(a.pagamento_status)) bts.push('<button class="btn ghost" id="pg-sim" title="Só funciona no modo de teste do Asaas">Simular Pix pago (teste)</button>');
+  if(semPix&&a.status!=='cancelada') bts.push('<button class="btn ghost" id="pg-local">Recebido no local</button>');
+  if(a.pagamento_status==='pago_no_local') bts.push('<button class="btn ghost" id="pg-desfaz">Desfazer “recebido no local”</button>');
+  if(podeDevolver) bts.push('<button class="btn" id="pg-dev" style="background:#c62828;color:#fff">Devolver '+esc(reaisBR(a.valor_pago||a.valor))+'</button>');
+  bts.push('<button class="btn ghost" data-fecha>Fechar</button>');
+  const o=modalDinamico('m-pagamento','Pagamento da consulta',corpo,bts.join(''));
+  const fim=(msg)=>{ o.classList.remove('open'); toast(msg); renderMain(); };
+  const rodar=async(btn,fn)=>{ btn.disabled=true; try{ await fn(); }catch(e){ toast(e.message||String(e),true); btn.disabled=false; } };
+  const q=sel=>o.querySelector(sel);
+  if(q('#pg-sync')) q('#pg-sync').onclick=e=>rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'sincronizar',agenda_id:a.id}); fim(r.mudou?'Pagamento atualizado ✓':'Nada mudou no Asaas'+(r.situacao?' ('+r.situacao+')':'')); });
+  if(q('#pg-sim')) q('#pg-sim').onclick=e=>rodar(e.target,async()=>{ await chamarFuncaoEquipe('pagamentos',{acao:'simular_pagamento',agenda_id:a.id}); fim('Pix de teste marcado como pago ✓'); });
+  if(q('#pg-local')) q('#pg-local').onclick=e=>rodar(e.target,async()=>{
+    const {error}=await sb.from('pep_agenda').update({pagamento_status:'pago_no_local',pago_em:new Date().toISOString()}).eq('id',a.id);
+    if(error) throw new Error('Não consegui salvar: '+error.message); fim('Marcado como pago no local ✓'); });
+  if(q('#pg-desfaz')) q('#pg-desfaz').onclick=e=>rodar(e.target,async()=>{
+    const {error}=await sb.from('pep_agenda').update({pagamento_status:Number(a.valor)>0?'opcional':null,pago_em:null}).eq('id',a.id);
+    if(error) throw new Error('Não consegui salvar: '+error.message); fim('Desfeito'); });
+  if(q('#pg-dev')) q('#pg-dev').onclick=e=>{ const mot=prompt('Devolver '+reaisBR(a.valor_pago||a.valor)+' para '+nomeDaConsulta(a)+'?\nIsto manda o dinheiro de volta e não dá para desfazer.\n\nMotivo (aparece no extrato):','Consulta não realizada');
+    if(mot===null) return;
+    rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'estornar',agenda_id:a.id,motivo:mot}); fim(r.pagamento_status==='estornado'?'Valor devolvido ✓':'Devolução pedida ao Asaas ✓'); }); };
+}
+async function renderRecebimentos(box){
+  if(papelAtual!=='mestre'){ box.innerHTML=''; return; }
+  box.innerHTML='<div class="muted">Consultando o Asaas…</div>';
+  let cfg; try{ cfg=await chamarFuncaoEquipe('pagamentos',{acao:'configuracao'}); }catch(e){ box.innerHTML='<div class="muted" style="font-size:13px">Pix: '+esc(e.message)+'</div>'; return; }
+  let h='<div style="font-weight:600;margin-bottom:4px">Recebimentos pelo Pix (Asaas)</div><div class="muted" style="font-size:13px">Modo: <b>'+(cfg.ambiente==='teste'?'teste (sandbox do Asaas, sem dinheiro de verdade)':'produção')+'</b> · Chave do Asaas: <b>'+(cfg.chave_configurada?'configurada':'ainda não configurada')+'</b></div>';
+  if(cfg.webhook_url) h+='<details style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Aviso de pagamento (webhook) para colar no Asaas</summary>'+
+    '<div style="font-size:12.5px;margin-top:6px">No Asaas: Integrações › Webhooks › novo webhook de cobranças. Cole o endereço e o token abaixo e marque os eventos de cobrança.</div>'+
+    '<div class="ao-url" style="margin-top:6px">'+esc(cfg.webhook_url)+'</div><div class="ao-url" style="margin-top:6px" id="rc-tok">'+esc(cfg.webhook_token||'')+'</div>'+
+    '<div style="display:flex;gap:6px;margin-top:6px"><button class="btn ghost sm" id="rc-cu">Copiar endereço</button><button class="btn ghost sm" id="rc-ct">Copiar token</button></div></details>';
+  if(cfg.chave_configurada){
+    try{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'saldo'});
+      h+='<div style="font-size:22px;font-weight:700;margin:10px 0 4px">'+esc(reaisBR(r.saldo))+' <small class="muted" style="font-size:12px;font-weight:400">saldo na conta do Asaas</small></div>';
+      const ent=(r.extrato||[]).filter(t=>t.valor>0).reduce((s,t)=>s+t.valor,0), sai=(r.extrato||[]).filter(t=>t.valor<0).reduce((s,t)=>s+t.valor,0);
+      h+='<div class="muted" style="font-size:13px">Últimos 30 dias: entrou '+esc(reaisBR(ent))+', saiu '+esc(reaisBR(-sai))+' (taxas e devoluções).</div>';
+      if((r.extrato||[]).length) h+='<div style="max-height:260px;overflow:auto;margin-top:8px;font-size:13px">'+r.extrato.slice(0,40).map(t=>
+        '<div style="display:flex;gap:8px;padding:5px 0;border-bottom:1px solid var(--line)"><span class="muted" style="flex:0 0 74px">'+esc(dataBRsimples(t.data))+'</span><span style="flex:1">'+esc(t.descricao||t.tipo)+'</span><b style="color:'+(t.valor<0?'#c62828':'#17995c')+'">'+esc(reaisBR(t.valor))+'</b></div>').join('')+'</div>';
+    }catch(e){ h+='<div class="muted" style="font-size:13px;margin-top:8px">Não consegui ler o saldo: '+esc(e.message)+'</div>'; }
+  }
+  box.innerHTML=h;
+  const cp=(t,m)=>navigator.clipboard.writeText(t).then(()=>toast(m),()=>toast('Não consegui copiar',true));
+  if($('rc-cu')) $('rc-cu').onclick=()=>cp(cfg.webhook_url,'Endereço copiado ✓');
+  if($('rc-ct')) $('rc-ct').onclick=()=>cp(cfg.webhook_token||'','Token copiado ✓');
 }
 async function renderAgendaConsultas(c){
   c.innerHTML='<div class="phead"><div><div class="nm">Agenda de consultas</div><div class="mt" id="ag-sub"></div></div><div class="sp"></div>'+
@@ -2251,9 +2346,14 @@ async function renderAgendaConsultas(c){
   ligarChipsPC(box,lista);
   box.querySelectorAll('[data-atend]').forEach(b=>b.onclick=()=>abrirPacientePorId(b.dataset.atend,true));
   box.querySelectorAll('[data-vinc]').forEach(b=>b.onclick=()=>abrirVincular(b.dataset.vinc));
+  ligarPagamentos(box,lista);
   box.querySelectorAll('[data-st]').forEach(sel=>sel.onchange=async()=>{
+    const ant=lista.find(x=>x.id===sel.dataset.st);
     const {error}=await sb.from('pep_agenda').update({status:sel.value}).eq('id',sel.dataset.st);
-    if(error){ toast('Não consegui atualizar: '+error.message,true); return; } toast('Status atualizado ✓'); renderMain(); });
+    if(error){ toast('Não consegui atualizar: '+error.message,true); return; }
+    if(ant&&ant.pagamento_status==='pago'&&ant.asaas_cobranca_id&&(sel.value==='cancelada'||sel.value==='faltou')) toast('Status atualizado. O Pix pago ficou marcado como “a devolver”: remarque a consulta ou devolva pelo 💳.');
+    else toast('Status atualizado ✓');
+    renderMain(); });
   box.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{
     if(!confirm('Remover esta consulta da agenda?')) return;
     const {data:d,error:e}=await sb.from('pep_agenda').delete().eq('id',b.dataset.del).select('id');
@@ -2394,7 +2494,7 @@ async function renderPedidos(c){
   let h='<div class="ped-sec">📥 Pedidos aguardando sua aprovação <small>'+(pedidos.length||'nenhum')+'</small></div>';
   h+=pedidos.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+pedidos.map(a=>
     '<div class="ped-row"><div class="ped-q">'+esc(quandoTxt(a))+'<small>'+(a.duracao_min||30)+' min</small></div>'+
-    '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(variosProfs()&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+(telDaConsulta(a)?'<div class="muted">'+esc(telDaConsulta(a))+'</div>':'')+
+    '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(variosProfs()&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+' '+chipPagamento(a)+(telDaConsulta(a)?'<div class="muted">'+esc(telDaConsulta(a))+'</div>':'')+
       (a.observacao?'<div class="muted">Motivo: '+esc(a.observacao)+'</div>':'')+
       (a.dados_paciente?'<div class="muted">'+esc([a.dados_paciente.nascimento?'nasc. '+dataBRsimples(a.dados_paciente.nascimento):'',a.dados_paciente.cpf?'CPF '+fmtCPF(a.dados_paciente.cpf):'',a.dados_paciente.email||''].filter(Boolean).join(' · '))+'</div>':'')+
       (a.paciente_id?'':'<div class="muted" style="font-size:11.5px">Ao aprovar, o cadastro é criado (ou ligado ao existente).</div>')+'</div>'+
@@ -2405,12 +2505,24 @@ async function renderPedidos(c){
     const tel=telDaConsulta(a), st=STATUS_AG[a.status]||STATUS_AG.marcada;
     return '<div class="ped-row"><div class="ped-q">'+esc(String(a.hora||'--:--').slice(0,5))+'<small>'+(a.duracao_min||30)+' min</small></div>'+
       '<div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b>'+(variosProfs()&&a.profissional_id?' <span class="chip" style="background:#efe9ff;color:#6a4bd8">'+esc(nomeProfissional(a.profissional_id)||'profissional')+'</span>':'')+' <span class="ag-badge" style="color:'+st.cor+';background:'+st.bg+'">'+st.rot+'</span>'+
-        ' '+chipPreconsulta(a)+
+        ' '+chipPreconsulta(a)+' '+chipPagamento(a)+
         (tel?'<div class="muted">'+esc(tel)+'</div>':'<div class="muted">sem telefone cadastrado</div>')+
+        (a.lembrete_email_em?'<div class="ped-ok">✓ lembrete por e-mail enviado '+esc(new Date(a.lembrete_email_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))+'</div>':'')+
         (a.lembrado_em?'<div class="ped-ok">✓ lembrete enviado '+esc(new Date(a.lembrado_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}))+'</div>':'')+'</div>'+
       '<div class="ag-ac"><button class="btn '+(a.lembrado_em?'ghost':'primary')+' sm" data-lembrar="'+esc(a.id)+'"'+(tel?'':' disabled')+'>'+(a.lembrado_em?'Reenviar':'Enviar lembrete')+' (WhatsApp)</button>'+(a.paciente_id?'':'<button class="btn ghost sm" data-cadastrar="'+esc(a.id)+'">Cadastrar</button>')+'</div></div>'; }).join('')+'</div></div>'
     :'<div class="empty">Ninguém marcado para amanhã.</div>';
+  // Pix pago de consulta cancelada ou falta: remarcar ou devolver (some sem erro se o banco ainda não tem a etapa 6)
+  let devolver=[];
+  try{ const dv=await sb.from('pep_agenda').select('*').in('pagamento_status',['devolver','estorno_negado']).order('data').limit(50); if(!dv.error) devolver=dv.data||[]; }catch(e){}
+  if(tela!=='pedidos'||pacienteSel||!document.body.contains(box)) return;
+  if(devolver.length){
+    h+='<div class="ped-sec">💸 Pix a devolver ou remarcar <small>'+devolver.length+'</small></div><div class="card"><div class="cb" style="gap:0;padding:0">'+devolver.map(a=>
+      '<div class="ped-row"><div class="ped-q">'+esc(quandoTxt(a))+'</div><div class="ped-tx"><b>'+esc(nomeDaConsulta(a))+'</b> '+chipPagamento(a)+
+      '<div class="muted">Consulta '+esc((STATUS_AG[a.status]||{}).rot||a.status)+'. Pago '+esc(reaisBR(a.valor_pago||a.valor))+'.</div></div>'+
+      '<div class="ag-ac"><button class="btn primary sm" data-pag="'+esc(a.id)+'">Ver pagamento</button></div></div>').join('')+'</div></div>';
+  }
   box.innerHTML=h;
+  ligarPagamentos(box,pedidos.concat(lembr,devolver));
   ligarChipsPC(box,pedidos.concat(lembr));
   box.querySelectorAll('[data-cadastrar]').forEach(b=>b.onclick=()=>cadastrarDaConsulta(pedidos.concat(lembr).find(x=>x.id===b.dataset.cadastrar)));
   const achar=id=>pedidos.concat(lembr).find(x=>x.id===id);
@@ -2452,6 +2564,8 @@ const FUNC_AGENDA=SUPABASE_URL+'/functions/v1/agenda-publica';
 const DIAS_NOME=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
 function cfgPadrao(){ const d={}; const nomeDono=(typeof aoDono!=='undefined'&&aoDono&&aoDono!==usuarioAtual)?nomeProfissional(aoDono):''; for(let i=0;i<7;i++) d[i]=(i>=1&&i<=5)?[['08:00','12:00'],['14:00','18:00']]:[];
   return {ativo:false,nome_publico:nomeDono||(profCache&&profCache.nome)||'',mensagem:'',duracao_min:30,intervalo_min:0,antecedencia_horas:12,janela_dias:30,modo:'aprovar',dias:d,bloqueios:[]}; }
+function valorBR(t){ t=String(t||'').replace(/[R$\s]/g,''); if(!t) return 0; if(/,/.test(t)) t=t.replace(/\./g,'').replace(',','.');
+  const v=Number(t); return Number.isFinite(v)&&v>=0&&v<=100000?Math.round(v*100)/100:NaN; }
 function novoSlug(){ const a='abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b=new Uint8Array(10); crypto.getRandomValues(b); return [...b].map(x=>a[x%a.length]).join(''); }
 const linkAgendar=slug=>new URL('agendar.html',location.href).href.split('?')[0].split('#')[0]+'?m='+slug;
 let aoReg=null;   // {slug, config}
@@ -2495,12 +2609,22 @@ async function renderAgOnline(c){
    '<div class="field"><label>Nome que aparece para o paciente</label><input class="f" id="ao-nome" maxlength="80" value="'+esc(cf.nome_publico)+'" placeholder="Dr. Nome Sobrenome — Clínica geral"></div>'+
    '<div class="field"><label>Recado na página (opcional)</label><textarea class="f" id="ao-msg" maxlength="300" rows="2" placeholder="Ex.: Consulta particular. Endereço: …">'+esc(cf.mensagem)+'</textarea></div>'+
    '</div></div>'+
+   '<div class="ped-sec">💳 Tipos de consulta e valores <small>deixe o valor vazio para não cobrar pelo link</small></div><div class="card"><div class="cb">'+
+     '<label class="ao-on" style="font-size:14px"><input type="checkbox" id="ao-pres"'+(cf.presencial!==false||cf.teleconsulta!==true?' checked':'')+'> Consulta presencial</label>'+
+     '<div class="ao-grid"><div class="field"><label>Valor da presencial (R$)</label><input class="f" id="ao-vpres" inputmode="decimal" placeholder="Ex.: 350,00" value="'+esc(cf.valor_presencial?String(cf.valor_presencial).replace('.',','):'')+'"></div>'+
+     '<div class="field"><label>Pix antecipado na presencial</label><select class="f" id="ao-pixp"><option value="nao"'+(cf.pix_presencial!=='opcional'?' selected':'')+'>Não, paga no dia</option><option value="opcional"'+(cf.pix_presencial==='opcional'?' selected':'')+'>Oferecer Pix (opcional)</option></select></div></div>'+
+     '<label class="ao-on" style="font-size:14px;margin-top:6px"><input type="checkbox" id="ao-tele"'+(cf.teleconsulta===true?' checked':'')+'> Teleconsulta por vídeo</label>'+
+     '<div class="ao-grid"><div class="field"><label>Valor da teleconsulta (R$)</label><input class="f" id="ao-vtele" inputmode="decimal" placeholder="Ex.: 300,00" value="'+esc(cf.valor_teleconsulta?String(cf.valor_teleconsulta).replace('.',','):'')+'"></div></div>'+
+     '<div class="muted" style="font-size:12.5px">Na teleconsulta com valor, o paciente paga o Pix ao marcar e a sala de vídeo só abre depois do pagamento. Se a consulta não acontecer, você remarca ou devolve o valor; nada fica retido. O paciente pode remarcar sozinho até 3 vezes.</div>'+
+     '<div id="ao-receb" style="margin-top:8px"></div>'+
+   '</div></div>'+
    '<div class="ped-sec">🏖️ Dias bloqueados <small>férias, congressos, feriados</small></div><div class="card"><div class="cb">'+
      '<div id="ao-bls"></div>'+
      '<div class="ao-bl"><input type="date" class="f" id="ao-bde" style="width:auto"><span class="sep">até</span><input type="date" class="f" id="ao-bate" style="width:auto"><button class="btn ghost sm" id="ao-badd">+ Bloquear</button></div>'+
    '</div></div>'+
    '<div style="display:flex;gap:8px;margin:16px 0 30px;flex-wrap:wrap"><button class="btn primary" id="ao-salvar">Salvar</button><span class="muted" id="ao-st" style="align-self:center;font-size:13px"></span></div>';
 
+  renderRecebimentos($('ao-receb')).catch(e=>console.warn('recebimentos',e));
   let bloqueios=(cf.bloqueios||[]).slice();
   const desenharBl=()=>{ const hj=hojeISO(); bloqueios=bloqueios.filter(b=>b.ate>=hj).sort((a,b)=>a.de<b.de?-1:1);
     $('ao-bls').innerHTML=bloqueios.length?bloqueios.map((b,i)=>'<div class="ao-bl">🚫 '+esc(dataBRsimples(b.de))+(b.ate!==b.de?' a '+esc(dataBRsimples(b.ate)):'')+' <button class="btn ghost sm" data-blx="'+i+'">remover</button></div>').join(''):'<div class="muted" style="font-size:13px">Nenhum bloqueio.</div>';
@@ -2522,13 +2646,17 @@ async function renderAgOnline(c){
       if(!dias[i].length) erros.push(DIAS_NOME[i]+': marque um horário ou desmarque o dia'); }
     return {erros, cfg:{ativo:$('ao-ativo').checked, nome_publico:$('ao-nome').value.trim(), mensagem:$('ao-msg').value.trim(),
       duracao_min:+$('ao-dur').value, intervalo_min:+$('ao-int').value, antecedencia_horas:+$('ao-ant').value, janela_dias:+$('ao-jan').value,
-      modo:$('ao-modo').value, dias, bloqueios}}; };
+      modo:$('ao-modo').value, dias, bloqueios,
+      presencial:$('ao-pres').checked, teleconsulta:$('ao-tele').checked, valor_presencial:valorBR($('ao-vpres').value), valor_teleconsulta:valorBR($('ao-vtele').value),
+      pix_presencial:$('ao-pixp').value==='opcional'?'opcional':'nao'}}; };
 
   async function salvar(){
     const {erros,cfg}=ler();
     if(erros.length){ toast(erros[0],true); return false; }
     if(cfg.ativo&&!Object.values(cfg.dias).some(d=>d.length)){ toast('Marque pelo menos um dia de atendimento',true); return false; }
     if(cfg.ativo&&!cfg.nome_publico){ toast('Preencha o nome que aparece para o paciente',true); $('ao-nome').focus(); return false; }
+    if(!cfg.presencial&&!cfg.teleconsulta){ toast('Deixe marcado pelo menos um tipo de consulta',true); return false; }
+    if(Number.isNaN(cfg.valor_presencial)||Number.isNaN(cfg.valor_teleconsulta)){ toast('Confira o valor da consulta (ex.: 350,00)',true); return false; }
     const u=(await sb.auth.getUser()).data.user; if(!u){ toast('Sessão expirada. Entre de novo.',true); return false; }
     let slug=(aoReg&&aoReg.slug)||novoSlug(), err=null;
     for(let t=0;t<3;t++){
