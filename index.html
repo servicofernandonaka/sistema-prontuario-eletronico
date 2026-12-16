@@ -5698,14 +5698,14 @@ function renderAtendimento(c){
      ['f-gli','glicemia_capilar'],['f-creat','creatinina']]
       .forEach(([el2,k])=>{ if(d[k]!=null && $(el2)) $(el2).value=d[k]; });
   }
-  ['f-peso','f-creat'].forEach(id=>{ const e=$(id); if(e) e.addEventListener('input',()=>{
-    if(id==='f-creat') delete e.dataset.origem; renderClCr(); renderAvisosRx(); renderRevisao(); }); });
+  ['f-peso','f-creat','f-alt'].forEach(id=>{ const e=$(id); if(e) e.addEventListener('input',()=>{
+    if(id==='f-creat'){ delete e.dataset.origem; delete e.dataset.data; } renderClCr(); renderAvisosRx(); renderRevisao(); }); });
   c.querySelectorAll('#f-probs .chkp span').forEach(sp=>sp.onclick=()=>{
     const cx=sp.parentElement.querySelector('input'); cx.checked=!cx.checked; cx.dispatchEvent(new Event('change',{bubbles:true})); });
   c.querySelectorAll('#f-probs [data-rm]').forEach(b=>b.onclick=async ev=>{
     ev.preventDefault(); ev.stopPropagation();
     if(await removerProblema(b.dataset.rm,b.dataset.desc)) renderMain(); });
-  preencherCreatinina();
+  preencherCreatinina(); carregarMedidasAnteriores();
   renderExTable(); renderRxTable(); renderClCr(); renderAvisosRx();
   iniciarRascunho();
 }
@@ -5764,18 +5764,48 @@ function preencherCreatinina(){
   if(!r) return;
   campo.value=r.valor;
   const alvo=$('o-clcr');
-  if(alvo) campo.dataset.origem='creatinina de '+dataBRsimples(r.data_coleta);
+  if(alvo){ campo.dataset.origem='creatinina de '+dataBRsimples(r.data_coleta); campo.dataset.data=r.data_coleta; }
   renderClCr(); renderAvisosRx();
+}
+// Peso e altura das consultas anteriores: usados no cálculo quando o campo de
+// hoje está vazio. NÃO preenche o campo, para não gravar como se fosse medido hoje.
+let medidasAnt={pac:null,peso:null,altura:null};
+async function carregarMedidasAnteriores(){
+  if(!pacienteSel) return; const id=pacienteSel.id, ex=atendAtual&&atendAtual.id;
+  try{
+    const {data}=await sb.from('pep_atendimentos').select('id,data_atendimento,peso_kg,altura_cm')
+      .eq('paciente_id',id).order('data_atendimento',{ascending:false}).limit(30);
+    const ats=(data||[]).filter(a=>a.id!==ex);
+    const ok=v=>v!=null&&v!==''&&isFinite(v)&&Number(v)>0;
+    const pe=ats.find(a=>ok(a.peso_kg)), al=ats.find(a=>ok(a.altura_cm));
+    if(!pacienteSel||pacienteSel.id!==id) return;
+    medidasAnt={pac:id, peso:pe?{valor:Number(pe.peso_kg),data:pe.data_atendimento}:null, altura:al?{valor:Number(al.altura_cm),data:al.data_atendimento}:null};
+  }catch(e){ medidasAnt={pac:id,peso:null,altura:null}; }
+  renderClCr(); renderAvisosRx(); if(typeof renderRevisao==='function') renderRevisao();
 }
 function calcClCr(){
   const p=pacienteSel||{};
-  const cr=parseFloat(String(($('f-creat')||{}).value||'').replace(',','.'));
-  const peso=parseFloat(String(($('f-peso')||{}).value||'').replace(',','.'));
+  const num=id=>parseFloat(String(($(id)||{}).value||'').replace(',','.'));
+  const cr=num('f-creat');
+  const ant=medidasAnt.pac===p.id?medidasAnt:{};
+  let peso=num('f-peso'), pesoOrigem='';
+  if(!(peso>0)&&ant.peso){ peso=ant.peso.valor; pesoOrigem='peso de '+dataBRsimples(ant.peso.data); }
+  let alt=num('f-alt');
+  if(!(alt>0)&&ant.altura) alt=ant.altura.valor;
   const anos=p.data_nascimento?anosCompletos(p.data_nascimento):null;
   if(!(cr>0)||!(peso>0)||!(anos>0)) return null;
-  const fem=/^f/i.test(p.sexo||'');
-  const v=((140-anos)*peso)/(72*cr)*(fem?0.85:1);
-  return {valor:Math.round(v), idade:anos, peso, cr, fem};
+  const fem=/^f/i.test(p.sexo||''), sexoInf=/^[fm]/i.test(p.sexo||'');
+  const cg=w=>((140-anos)*w)/(72*cr)*(fem?0.85:1);
+  const out={valor:Math.round(cg(peso)), valorReal:Math.round(cg(peso)), idade:anos, peso, pesoOrigem, cr, fem, sexoInf, imc:null, pesoAjustado:null};
+  if(alt>0){
+    out.imc=Math.round(peso/Math.pow(alt/100,2)*10)/10;
+    const ideal=(fem?45.5:50)+0.9*(alt-152.4);
+    // obesidade (IMC >= 30): peso ajustado = ideal + 0,4 x (real - ideal) — usado nos avisos
+    if(out.imc>=30&&ideal>0&&peso>ideal){ out.pesoAjustado=Math.round((ideal+0.4*(peso-ideal))*10)/10; out.valor=Math.round(cg(out.pesoAjustado)); }
+  }
+  const crEl=$('f-creat'); out.crData=crEl&&crEl.dataset?crEl.dataset.data||null:null;
+  out.tfg=(typeof ckdepi2021==='function')?ckdepi2021(cr,anos,fem):null;
+  return out;
 }
 function faixaClCr(v){
   if(v>=90) return 'função renal preservada';
@@ -5787,12 +5817,18 @@ function faixaClCr(v){
 function renderClCr(){
   const alvo=$('o-clcr'), painel=$('rx-clcr'); if(!alvo) return;
   const c=calcClCr();
+  const origemCr=(($('f-creat')||{}).dataset&&$('f-creat').dataset.origem)||'';
+  const diasCr=c&&c.crData?diasDesde(c.crData):null;
   const txt = c
     ? 'ClCr estimada (Cockcroft-Gault): <b>'+c.valor+' mL/min</b> — '+faixaClCr(c.valor)+
-      '. <span class="muted">'+c.idade+' anos, '+c.peso+' kg, creatinina '+c.cr+' mg/dL'+
-      (($('f-creat')||{}).dataset&&$('f-creat').dataset.origem?' ('+$('f-creat').dataset.origem+')':'')+(c.fem?', sexo feminino':'')+
-      '. Para estadiamento da DRC use a CKD-EPI; esta fórmula é a do ajuste de dose. No obeso, considere o peso ajustado.</span>'
-    : '<span class="muted">Preencha peso e creatinina para estimar a ClCr.</span>';
+      (c.pesoAjustado?' <span class="muted">(com peso ajustado de '+c.pesoAjustado+' kg, IMC '+String(c.imc).replace('.',',')+'; com o peso real daria '+c.valorReal+' mL/min)</span>':'')+
+      (c.tfg?' · TFG CKD-EPI 2021: <b>'+c.tfg+'</b> mL/min/1,73m²':'')+
+      '. <span class="muted">Dados: '+c.idade+' anos, '+c.peso+' kg'+(c.pesoOrigem?' ('+c.pesoOrigem+', último registrado)':'')+
+      ', creatinina '+String(c.cr).replace('.',',')+' mg/dL'+(origemCr?' ('+origemCr+')':'')+(c.fem?', sexo feminino':c.sexoInf?', sexo masculino':', sexo não informado (calculado como masculino)')+
+      '. Os avisos de dose usam a Cockcroft-Gault (a das bulas); a CKD-EPI serve para estadiar a DRC.</span>'+
+      (diasCr!=null&&diasCr>365?' <b style="color:#c77700">A creatinina tem mais de um ano: repita antes de confiar no ajuste.</b>':'')+
+      (c.pesoOrigem&&diasDesde(medidasAnt.peso&&medidasAnt.peso.data)>180?' <b style="color:#c77700">O peso é de mais de 6 meses atrás: confira o peso de hoje.</b>':'')
+    : '<span class="muted">Preencha peso e creatinina para estimar a ClCr'+(pacienteSel&&!pacienteSel.data_nascimento?' (o paciente está sem data de nascimento)':'')+'.</span>';
   alvo.innerHTML=txt; if(painel) painel.innerHTML=txt;
 }
 // Confere o nome do medicamento contra as alergias registradas e contra a
@@ -5821,6 +5857,49 @@ function conflitoAlergia(med,substancia){
     if(re.test(a)&&lista.some(x=>new RegExp('(^|[^a-z0-9])'+reEscAl(x)).test(m))) achou.add(nome);
   return [...achou];
 }
+// Regras renais curadas no próprio código, cada uma com a fonte. Completam a
+// tabela pep_alertas_medicamento: se a tabela já tem regra para o mesmo
+// medicamento, vale a da tabela. Não há base aberta de ajuste renal que sirva
+// para uso clínico (RxNav desligou as interações em 01/2024; DrugBank e DDInter
+// só para uso não comercial), por isso a lista é curta e conferida à mão.
+const RENAL_CURADO=[
+ {p:'apixabana',max:30,m:'ClCr 15–29: usar com cautela; < 15: não recomendada. Na FA, 2,5 mg 2x/dia se 2 de 3: idade ≥ 80, peso ≤ 60 kg, creatinina ≥ 1,5.',f:'bula da apixabana'},
+ {p:'dabigatrana',max:50,m:'ClCr < 30: contraindicada. 30–50: considerar 110 mg 2x/dia, principalmente no idoso.',f:'bula da dabigatrana'},
+ {p:'edoxabana',max:50,m:'ClCr 15–50: 30 mg 1x/dia. < 15: não recomendada.',f:'bula da edoxabana'},
+ {p:'sitagliptina',max:45,m:'TFG 30–45: 50 mg/dia. < 30: 25 mg/dia.',f:'bula da sitagliptina'},
+ {p:'vildagliptina',max:50,m:'ClCr < 50: 50 mg 1x/dia.',f:'bula da vildagliptina'},
+ {p:'saxagliptina',max:45,m:'TFG ≤ 45: 2,5 mg/dia.',f:'bula da saxagliptina'},
+ {p:'dapagliflozina',max:45,m:'Efeito sobre a glicemia cai com TFG < 45. Para proteção renal ou IC, pode iniciar com TFG ≥ 20 e manter até diálise.',f:'KDIGO 2022 (diabetes na DRC)'},
+ {p:'empagliflozina',max:45,m:'Efeito sobre a glicemia cai com TFG < 45. Para proteção renal ou IC, pode iniciar com TFG ≥ 20 e manter até diálise.',f:'KDIGO 2022 (diabetes na DRC)'},
+ {p:'glimepirida',max:60,m:'Mais hipoglicemia na DRC: iniciar com 1 mg e subir devagar; evitar com ClCr < 30.',f:'bula da glimepirida'},
+ {p:'nitrofurantoina',max:30,m:'Evitar com ClCr < 30: pouca concentração urinária e mais toxicidade.',f:'Beers 2023'},
+ {p:'valaciclovir',max:50,m:'Ajustar dose e intervalo pela ClCr (< 50); risco de neurotoxicidade.',f:'bula do valaciclovir'},
+ {p:'fluconazol',max:50,m:'Doses repetidas: ClCr ≤ 50 → metade da dose.',f:'bula do fluconazol'},
+ {p:'tramadol',max:30,m:'ClCr < 30: intervalo de 12 h, máximo 200 mg/dia; evitar a forma de liberação prolongada.',f:'bula do tramadol; Beers 2023'},
+ {p:'morfina',max:30,m:'Acúmulo do metabólito ativo: reduzir dose e espaçar, ou preferir outro opioide.',f:'bula da morfina'},
+ {p:'baclofeno',max:60,m:'Risco de encefalopatia na doença renal: evitar ou usar a menor dose.',f:'Beers 2023'},
+ {p:'litio',max:60,m:'Eliminação renal: reduzir a dose e dosar a litemia com frequência; evitar na insuficiência renal grave.',f:'bula do carbonato de lítio'},
+ {p:'levetiracetam',max:80,m:'Ajustar a dose pela ClCr (faixas na bula).',f:'bula do levetiracetam; Beers 2023'},
+ {p:'duloxetina',max:30,m:'Evitar com ClCr < 30.',f:'Beers 2023; bula da duloxetina'},
+ {p:'memantina',max:30,m:'ClCr 5–29: máximo 10 mg/dia.',f:'bula da memantina'},
+ {p:'famotidina',max:50,m:'Reduzir a dose (ou dobrar o intervalo) com ClCr < 50; confusão mental no idoso.',f:'Beers 2023'},
+ {p:'atenolol',max:35,m:'ClCr 15–35: máximo 50 mg/dia; < 15: máximo 25 mg/dia.',f:'bula do atenolol'},
+ {p:'amilorida',max:30,m:'Evitar com ClCr < 30: hipercalemia.',f:'Beers 2023'},
+ {p:'triantereno',max:30,m:'Evitar com ClCr < 30: hipercalemia.',f:'Beers 2023'},
+ {p:'alendronato',max:35,m:'Não recomendado com ClCr < 35.',f:'bula do alendronato'},
+ {p:'risedronato',max:30,m:'Não recomendado com ClCr < 30.',f:'bula do risedronato'},
+ {p:'naproxeno',max:60,m:'AINE: evitar uso prolongado na DRC; STOPP v3 pede evitar com ClCr < 50.',f:'KDIGO 2024; STOPP v3'},
+ {p:'nimesulida',max:60,m:'AINE: evitar uso prolongado na DRC; STOPP v3 pede evitar com ClCr < 50.',f:'KDIGO 2024; STOPP v3'},
+ {p:'meloxicam',max:60,m:'AINE: evitar uso prolongado na DRC; STOPP v3 pede evitar com ClCr < 50.',f:'KDIGO 2024; STOPP v3'},
+ {p:'piroxicam',max:60,m:'AINE: evitar uso prolongado na DRC; STOPP v3 pede evitar com ClCr < 50.',f:'KDIGO 2024; STOPP v3'},
+ {p:'celecoxibe',max:60,m:'AINE: evitar uso prolongado na DRC; STOPP v3 pede evitar com ClCr < 50.',f:'KDIGO 2024; STOPP v3'},
+ {p:'etoricoxibe',max:60,m:'AINE: evitar uso prolongado na DRC; contraindicado com ClCr < 30.',f:'KDIGO 2024; bula do etoricoxibe'}
+];
+function avisosRenaisCurados(n,c,padroesTabela){
+  if(!c) return [];
+  return RENAL_CURADO.filter(r=>n.includes(r.p)&&!padroesTabela.some(t=>t&&(r.p.includes(t)||t.includes(r.p)))&&c.valor<r.max)
+    .map(r=>({t:'renal', m:'ClCr '+c.valor+' mL/min — '+r.m+' Fonte: '+r.f+'.'}));
+}
 function avisosPara(nome){
   const n=semAc(nome), out=[];
   (alergias||[]).forEach(a=>{ const sub=semAc(a.substancia), hit=conflitoAlergia(nome,a.substancia);
@@ -5836,6 +5915,8 @@ function avisosPara(nome){
         out.push({t:'renal', m:'ClCr '+c.valor+' mL/min — '+al.mensagem}); }
     else out.push({t:'outro', m:al.mensagem});
   });
+  const tab=alertasMed.filter(a=>a.tipo==='renal'&&n.includes(semAc(a.padrao))).map(a=>semAc(a.padrao));
+  avisosRenaisCurados(n,c,tab).forEach(a=>out.push(a));
   return out;
 }
 function renderAvisosRx(){
@@ -5848,6 +5929,7 @@ function renderAvisosRx(){
                     : (!alertasMed.length ? 'a tabela de alertas está vazia' : null);
   if(unicos.length){
     box.innerHTML=unicos.map(a=>'<div class="avso '+a.t+'"><b>'+esc(a.med)+'</b> — '+esc(a.m)+'</div>').join('')+
+      '<div class="muted" style="font-size:11.5px;margin-top:4px">Apoio à decisão: não bloqueia a receita e não substitui o seu julgamento nem a bula.</div>'+
       (tabelaRuim?'<div class="avso outro">Só a checagem de alergia está ativa: '+esc(tabelaRuim)+
         ' — falta rodar o apoio_prescricao_schema.sql no Supabase.</div>':'');
     return;
@@ -5869,9 +5951,10 @@ function renderAvisosRx(){
   box.innerHTML='<div class="avso outro">'+
     (ok?'Nenhum alerta para os medicamentos desta receita.':'Verificação de alertas incompleta.')+
     (faltas.length?'<div class="muted" style="margin-top:6px">'+faltas.map(esc).join('<br>')+'</div>':'')+
-    '<div class="muted" style="margin-top:6px">'+alertasMed.length+' regra(s) carregada(s)'+
+    '<div class="muted" style="margin-top:6px">'+alertasMed.length+' regra(s) da tabela + '+RENAL_CURADO.length+' renais com fonte'+
     (c?' · ClCr '+c.valor+' mL/min':'')+(anos!=null?' · '+anos+' anos':'')+
-    ' · '+(alergias||[]).length+' alergia(s) no cadastro</div></div>';
+    ' · '+(alergias||[]).length+' alergia(s) no cadastro</div>'+
+    '<div class="muted" style="font-size:11.5px;margin-top:4px">Apoio à decisão: não bloqueia a receita e não substitui o seu julgamento nem a bula.</div></div>';
 }
 
 // ---------- prescrição ----------
@@ -5907,12 +5990,19 @@ $('pr-add').onclick=()=>{
   if(tr&&!tipoReceitaOK){ toast('Para escolher o tipo de receita à mão, rode o receitas_modelos_schema.sql no Supabase',true); return; }
   const item={medicamento:med,via:$('pr-via').value,dose:$('pr-dose').value,frequencia:$('pr-freq').value,duracao:$('pr-dur').value,quantidade:$('pr-qtd').value,uso_continuo:$('pr-cont').checked};
   if(tr) item.tipo_receita=tr;
+  const revAntes=revisaoAtual();
   prescItens.push(item);
   const cl=classeMed(item);
   if(BLOQ[cl]) toast(med+': '+BLOQ[cl]+' — não sai na receita do sistema',true);
-  const av=avisosPara(med);
-  if(av.some(a=>a.t==='alergia')) toast('Atenção: '+med+' bate com uma alergia registrada',true);
-  else if(av.length) toast(av.length+' aviso(s) para '+med);
+  else {
+    const av=avisosPara(med), ren=av.find(a=>a.t==='renal');
+    const antes=new Set(revAntes.map(x=>x.tipo+'|'+x.titulo));
+    const nova=revisaoAtual().find(x=>x.nivel==='alto'&&!antes.has(x.tipo+'|'+x.titulo));
+    if(av.some(a=>a.t==='alergia')) toast('Atenção: '+med+' bate com uma alergia registrada',true);
+    else if(ren) toast('Ajuste renal — '+med+': '+ren.m,true);
+    else if(nova) toast('Interação — '+nova.titulo+': '+nova.texto,true);
+    else if(av.length) toast(av.length+' aviso(s) para '+med);
+  }
   ['pr-med','pr-dose','pr-freq','pr-dur','pr-qtd'].forEach(i=>$(i).value=''); $('pr-cont').checked=false; $('pr-treceita').value=''; $('pr-tipo-info').textContent='';
   renderRxTable(); closeM('m-presc');
 };
@@ -7458,7 +7548,12 @@ const CL={
               'umeclidinio','vilanterol','glicopirronio','indacaterol','mometasona','ciclesonida'],
   antiosteo:['alendronato','risedronato','ibandronato','zoledronico','denosumabe','raloxifeno','teriparatida'],
   calcioVitD:['carbonato de calcio','citrato de calcio','colecalciferol','vitamina d','calcitriol'],
-  metformina:['metformina']
+  metformina:['metformina'],
+  tizanidina:['tizanidina'], inibCYP1A2:['ciprofloxacino','fluvoxamina'], colchicina:['colchicina'],
+  azolForte:['cetoconazol','itraconazol','posaconazol','voriconazol'],
+  hipoSulf:['fluconazol','claritromicina','sulfametoxazol'],
+  fluorq:['ciprofloxacino','levofloxacino','moxifloxacino','norfloxacino','ofloxacino'],
+  corticoide:['prednisona','prednisolona','dexametasona','metilprednisolona','hidrocortisona','deflazacorte','betametasona']
 };
 CL.anticoag=[...CL.varfarina,...CL.doac,...CL.heparina];
 CL.antiplaq=[...CL.aas,...CL.p2y12,'cilostazol','dipiridamol'];
@@ -7535,6 +7630,11 @@ function revisarPrescricao(meds,ctx){
   par('metotrexato','smxtmp','alto','Metotrexato + sulfametoxazol-trimetoprima','Mielotoxicidade. Evite a associação.');
   par('nitrato','ipde5','alto','Nitrato + inibidor da PDE5 (sildenafila/tadalafila)','Hipotensão grave. Contraindicado.');
   par('betabloq','ndhp','atencao','Betabloqueador + verapamil/diltiazem','Bradicardia e bloqueio AV. Evite ou monitore FC e ECG.');
+  par('tizanidina','inibCYP1A2','alto','Tizanidina + ciprofloxacino/fluvoxamina','Contraindicado: a tizanidina sobe muito (hipotensão e sedação intensa). Fonte: bula da tizanidina.');
+  par('colchicina','inibCYP3A','alto','Colchicina + claritromicina/eritromicina/azol','Toxicidade grave da colchicina, maior com função renal reduzida. Evite ou suspenda a colchicina no período. Fonte: bula da colchicina.');
+  par('doac','azolForte','alto','Anticoagulante direto + cetoconazol/itraconazol/posaconazol/voriconazol','Eleva muito o anticoagulante: evitar a associação. Fonte: bulas de rivaroxabana, apixabana e dabigatrana.');
+  par('sulfonil','hipoSulf','atencao','Sulfonilureia + fluconazol/claritromicina/sulfametoxazol','Mais hipoglicemia, principalmente no idoso. Oriente e monitore a glicemia no período.');
+  par('fluorq','corticoide','atencao','Quinolona + corticoide','Mais tendinite e ruptura de tendão, principalmente após os 60 anos. Fonte: bula das fluoroquinolonas (alerta da Anvisa e FDA).');
   par('levotiroxina','quelante','info','Levotiroxina + cálcio/ferro/antiácido','Reduz a absorção. Oriente intervalo de 4 horas entre eles.');
   { const q=dos('qt'); if(q.length>=2) add('atencao','interacao','Dois ou mais medicamentos que prolongam o QT','Risco de torsades de pointes, maior com hipocalemia, bradicardia ou cardiopatia. Considere ECG.',nomes(q)); }
 
@@ -7621,6 +7721,13 @@ async function carregarRegimeAnterior(){
   try{ const meds=await continuosAnteriores(ex); if(pacienteSel&&pacienteSel.id===id) regimeAnterior={pac:id,meds}; }catch(e){ regimeAnterior={pac:id,meds:[]}; }
   renderRevisao();
 }
+function revisaoAtual(){
+  try{ if(!pacienteSel) return [];
+    const hoje=prescItens.map(m=>Object.assign({},m,{origem:'hoje'}));
+    const ant=(regimeAnterior.pac===pacienteSel.id?regimeAnterior.meds:[]).filter(m=>!hoje.some(h=>semAc(h.medicamento).split(/\s+\d/)[0]===semAc(m.medicamento).split(/\s+\d/)[0]));
+    const c=calcClCr();
+    return revisarPrescricao([...hoje,...ant],{anos:anosPaciente(),clcr:c?c.valor:null,probs:problemas,regimeCompleto:false}).itens;
+  }catch(e){ return []; } }
 function anosPaciente(){ const p=pacienteSel||{}; return p.data_nascimento?anosCompletos(p.data_nascimento):null; }
 function renderRevisao(){
   const box=$('rx-revisao'); if(!box) return;
