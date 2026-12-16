@@ -49,7 +49,6 @@ export function iguais(a: string, b: string) {
   if (!a || !b || a.length !== b.length) return false;
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
 }
-const novoLinkVideo = (deps: Deps) => "https://meet.jit.si/PEP-" + b64url(deps.aleatorio(12)).replace(/[-_]/g, "x");
 
 // Traduz um evento do aviso (PAYMENT_...) ou a situação de uma cobrança (RECEIVED, REFUNDED...) para o que gravamos na consulta.
 export function patchDoPagamento(l: Linha, sinal: string, pay: any, deps: Deps): Record<string, unknown> | null {
@@ -61,7 +60,6 @@ export function patchDoPagamento(l: Linha, sinal: string, pay: any, deps: Deps):
     const p: Record<string, unknown> = { pagamento_status: ["cancelada", "faltou"].includes(l.status) ? "devolver" : "pago",
       pago_em: pay?.paymentDate || pay?.clientPaymentDate ? new Date(pay.clientPaymentDate || pay.paymentDate).toISOString() : agora,
       valor_pago: num(pay?.value) || null, valor_liquido: num(pay?.netValue) || null };
-    if (l.modalidade === "teleconsulta" && !l.link_video) p.link_video = novoLinkVideo(deps);
     return p;
   }
   if (s === "REFUNDED") return { pagamento_status: "estornado", estornado_em: agora, valor_estornado: doneRefunds || num(pay?.value) || null };

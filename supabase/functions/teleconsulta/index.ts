@@ -12,7 +12,8 @@ Deno.serve((req) => handle(req, {
   usuario: async (jwt) => (await admin.auth.getUser(jwt)).data.user?.id ?? null,
   papel: async (uid) => (await admin.from("pep_equipe").select("papel").eq("user_id", uid).eq("ativo", true).maybeSingle()).data?.papel ?? null,
   agenda: async (id) => (await admin.from("pep_agenda").select("*").eq("id", id).maybeSingle()).data,
-  agendaPorHash: async (h) => (await admin.from("pep_agenda").select("*").eq("token_hash", h).maybeSingle()).data,
+  // aceita também o link do lembrete por e-mail (etapa 6)
+  agendaPorHash: async (h) => (await admin.from("pep_agenda").select("*").or(`token_hash.eq.${h},token_email_hash.eq.${h}`).limit(1).maybeSingle()).data,
   agendaDoDia: async (uid, de, ate) => { let q = admin.from("pep_agenda").select("*").gte("data", de).lte("data", ate).order("data").order("hora").limit(100);
     if (uid) q = q.eq("profissional_id", uid); return (await q).data ?? []; },
   registro: async (id) => (await admin.from("pep_teleconsultas").select("*").eq("agenda_id", id).maybeSingle()).data,

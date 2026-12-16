@@ -48,7 +48,7 @@ const aviso = (id, event, pay) => chamar({ id, event, payment: pay }, { caminho:
 r = await chamar({ id: "evt_x", event: "PAYMENT_RECEIVED", payment: { id: "pay_1" } }, { caminho: "/pagamentos/webhook", headers: { "asaas-access-token": "errado" } });
 ok(r.s === 401 && linhas[ID].pagamento_status === "aguardando", "aviso sem a senha certa é recusado");
 r = await aviso("evt_1", "PAYMENT_RECEIVED", { id: "pay_1", value: 150, netValue: 148.01, paymentDate: "2026-11-27", externalReference: ID });
-ok(r.s === 200 && linhas[ID].pagamento_status === "pago" && linhas[ID].valor_liquido === 148.01 && /^https:\/\/meet\.jit\.si\/PEP-/.test(linhas[ID].link_video), "Pix recebido marca a consulta como paga e cria o link do vídeo");
+ok(r.s === 200 && linhas[ID].pagamento_status === "pago" && linhas[ID].valor_liquido === 148.01, "Pix recebido marca a consulta como paga");
 r = await aviso("evt_1", "PAYMENT_RECEIVED", { id: "pay_1", value: 150 }); ok(r.j.repetido === true, "aviso repetido é ignorado");
 r = await aviso("evt_2", "PAYMENT_RECEIVED", { id: "pay_999", value: 10 }); ok(r.s === 200 && r.j.ignorado === "consulta", "aviso de outra cobrança não mexe em nada");
 // equipe
@@ -72,7 +72,7 @@ r = await chamar({ acao: "configuracao" }); ok(r.j.webhook_url === "https://x.su
 const ID2 = "11111111-2222-3333-4444-666666666666";
 linhas[ID2] = { ...linhas[ID], id: ID2, token_hash: sha("outroTokenDoPaciente_222333"), modalidade: "presencial", pagamento_status: "opcional", asaas_cobranca_id: null, link_video: null, pix_tentativas: 0, dados_paciente: { cpf: "52998224725" } };
 await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" });
-r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 200 && linhas[ID2].pagamento_status === "pago" && !linhas[ID2].link_video, "simula o Pix no modo de teste (presencial sem vídeo)");
+r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 200 && linhas[ID2].pagamento_status === "pago", "simula o Pix no modo de teste");
 deps.env.ASAAS_AMBIENTE = "producao"; r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 403, "simulação bloqueada fora do teste"); deps.env.ASAAS_AMBIENTE = "sandbox";
 // sem chave
 delete deps.env.ASAAS_API_KEY; linhas[ID2].pagamento_status = "opcional";

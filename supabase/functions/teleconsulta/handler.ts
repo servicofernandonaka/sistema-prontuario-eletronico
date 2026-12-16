@@ -65,7 +65,7 @@ export function iceServers(env: Deps["env"]) {
 // regras para o paciente entrar: consulta ativa, janela de horário e pagamento (quando a etapa 6 existir)
 export function podePaciente(a: Agenda, agora: number): { ok: true } | { ok: false; motivo: string } {
   if (!ATIVAS.includes(a.status)) return { ok: false, motivo: a.status === "solicitada" ? "nao_confirmada" : "consulta_encerrada" };
-  if ("modalidade" in a && a.modalidade && a.modalidade !== "online") return { ok: false, motivo: "consulta_presencial" };
+  if ("modalidade" in a && a.modalidade && !["online", "teleconsulta"].includes(String(a.modalidade))) return { ok: false, motivo: "consulta_presencial" };
   if ("pagamento_status" in a && a.pagamento_status != null && !PAGOS.includes(String(a.pagamento_status))) return { ok: false, motivo: "aguardando_pagamento" };
   const ini = inicioMs(a); if (ini == null) return { ok: false, motivo: "sem_horario" };
   if (agora < ini - 30 * 60000) return { ok: false, motivo: "cedo" };

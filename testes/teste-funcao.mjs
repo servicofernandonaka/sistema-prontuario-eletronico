@@ -74,9 +74,10 @@ deps.configPorSlug = async () => ({ owner_id: "dr", config: { ...cfgTele, teleco
 r = await chamar({ ...base, hora: "11:00", nascimento: "1985-07-20", modalidade: "teleconsulta", email: "j@exemplo.com" }); ok(r.s === 400, "sem teleconsulta ligada não aceita teleconsulta");
 // link do vídeo só depois de pago
 const tl = { status: "marcada", modalidade: "teleconsulta", valor: 150, pagamento_status: "aguardando", link_video: "https://meet.jit.si/PEP-abc" };
-ok(pagamentoParaPaciente(tl).link_video === null && pagamentoParaPaciente(tl).pode_pagar === true, "sem pagamento não mostra o link do vídeo");
-ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago" }).link_video === "https://meet.jit.si/PEP-abc", "pago mostra o link do vídeo");
-ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago", status: "cancelada" }).link_video === null, "cancelada não mostra o link");
+ok(!pagamentoParaPaciente(tl).sala_video && pagamentoParaPaciente(tl).link_video === null && pagamentoParaPaciente(tl).pode_pagar === true, "sem pagamento não libera a sala de vídeo");
+ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago" }).sala_video && pagamentoParaPaciente({ ...tl, pagamento_status: "pago" }).link_video === "https://meet.jit.si/PEP-abc", "pago libera a sala");
+ok(!pagamentoParaPaciente({ ...tl, valor: null, pagamento_status: null }).pode_pagar && pagamentoParaPaciente({ ...tl, valor: null, pagamento_status: null }).sala_video, "teleconsulta sem cobrança entra direto");
+ok(!pagamentoParaPaciente({ ...tl, pagamento_status: "pago", status: "cancelada" }).sala_video, "cancelada não libera a sala");
 ok(pagamentoParaPaciente({ ...tl, status: "solicitada" }).pode_pagar === false, "só paga depois de aprovada");
 ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago", link_video: "javascript:alert(1)" }).link_video === null, "link estranho não passa");
 // remarcar

@@ -219,7 +219,7 @@ function listaMedico() {
     cs.forEach(function (c) {
       var it = el("div", null, "item"), info = el("div");
       info.appendChild(el("b", dataBR(c.data) + " " + (c.hora || "") + " · " + (c.nome || "Paciente")));
-      var ch = el("span", c.modalidade === "online" ? "Online" : (c.modalidade || c.tipo || "Consulta"), "chip");
+      var ch = el("span", (c.modalidade === "online" || c.modalidade === "teleconsulta") ? "Online" : (c.modalidade || c.tipo || "Consulta"), "chip");
       info.appendChild(ch);
       if (c.pagamento_status) { info.appendChild(document.createTextNode(" ")); info.appendChild(el("span", /^(pago|confirmado|recebido|isento)$/.test(c.pagamento_status) ? "Pago" : "Pagamento pendente", "chip " + (/^(pago|confirmado|recebido|isento)$/.test(c.pagamento_status) ? "ok" : "warn"))); }
       var ac = el("div", null, "acoes"), bl = el("button", "Link", "sec"), be = el("button", "Entrar");

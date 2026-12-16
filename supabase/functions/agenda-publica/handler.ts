@@ -113,13 +113,14 @@ export function normalizarPreconsulta(raw: unknown): Record<string, unknown> | n
   return out;
 }
 
-// o que o paciente vê do pagamento: situação, valor e, só depois de pago (ou sem cobrança), o link da videochamada
+// o que o paciente vê do pagamento: situação, valor e, só depois de pago (ou sem cobrança), a entrada na sala de vídeo
+// (teleconsulta.html, etapa 7, com o mesmo token do link da consulta). link_video só existe se a equipe puser um link externo.
 export function pagamentoParaPaciente(l: Linha) {
   const tele = l.modalidade === "teleconsulta", st = l.pagamento_status || null, valor = l.valor == null ? null : Number(l.valor);
   const liberado = tele && (PAGOS.includes(String(st)) || !valor) && ["marcada", "confirmada"].includes(l.status);
   return { modalidade: tele ? "teleconsulta" : "presencial", valor, pagamento: st, pago_em: l.pago_em || null,
     pode_pagar: ["aguardando", "opcional", "vencido"].includes(String(st)) && !!valor && ["marcada", "confirmada"].includes(l.status),
-    link_video: liberado && l.link_video && /^https:\/\/[^\s"'<>]+$/.test(l.link_video) ? l.link_video : null, video_pendente: liberado && !l.link_video };
+    sala_video: liberado, link_video: liberado && l.link_video && /^https:\/\/[^\s"'<>]+$/.test(l.link_video) ? l.link_video : null };
 }
 
 export async function handle(req: Request, deps: Deps): Promise<Response> {
@@ -174,7 +175,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const status = cfg.modo === "confirmar" ? "marcada" : "solicitada";
     const r = await deps.inserir({ profissional_id: owner, nome, telefone: tel, data, hora: fmt(hora), duracao_min: cfg.duracao_min,
       tipo: mod.tipo === "teleconsulta" ? "Teleconsulta (agendamento online)" : "Consulta (agendamento online)",
-      modalidade: mod.tipo, valor: mod.valor || null, link_video: mod.tipo === "teleconsulta" ? "https://meet.jit.si/PEP-" + b64url(deps.aleatorio(12)).replace(/[-_]/g, "x") : null, pagamento_status: mod.pix === "obrigatorio" ? "aguardando" : mod.pix === "opcional" ? "opcional" : null,
+      modalidade: mod.tipo, valor: mod.valor || null, pagamento_status: mod.pix === "obrigatorio" ? "aguardando" : mod.pix === "opcional" ? "opcional" : null,
       status, origem: "publico", observacao: motivo || null, token_hash: await sha256(token),
       dados_paciente: { nascimento: nasc, ...(cpf ? { cpf } : {}), ...(email ? { email } : {}) } });
     if (!r.ok) return json(deps, r.conflito ? 409 : 500, { erro: r.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
