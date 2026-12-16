@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b2236">
+<title>Teleconsulta</title>
+<style>
+  :root{--brand:#0a6fbd;--ink:#13293f;--mut:#5e7490;--line:#d8e3ef;--bg:#eef3f9;color-scheme:light}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;line-height:1.5;background:var(--bg)}
+  .wrap{max-width:520px;margin:0 auto;padding:16px}
+  .card{background:#fff;border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 18px 40px -18px rgba(17,42,68,.3);margin-top:12px}
+  .top{padding:18px 20px;color:#fff;font-weight:800;font-size:19px;background:linear-gradient(125deg,#0b4f86,#1a7fcf 55%,#12b5a2)}
+  .top.err{background:linear-gradient(125deg,#9b1c1c,#c62828)}.top.mut{background:linear-gradient(125deg,#52667d,#7088a3)}
+  .bd{padding:20px}
+  p{margin:0 0 10px}.nota{color:var(--mut);font-size:14px}
+  button,a.btn{display:block;width:100%;margin-top:12px;padding:14px;font:inherit;font-size:16px;font-weight:800;border:0;border-radius:14px;text-align:center;text-decoration:none;cursor:pointer;color:#fff;
+    background:linear-gradient(135deg,#0a6fbd,#1a8ad8 60%,#12b5a2)}
+  button.sec{background:#fff;color:var(--ink);border:1px solid var(--line)}
+  button[disabled]{opacity:.5}
+  label.termo{display:flex;gap:10px;align-items:flex-start;font-size:14px;margin-top:12px;padding:12px;border:1px solid var(--line);border-radius:14px;background:#f7fbff}
+  label.termo input{width:22px;height:22px;flex:none;margin-top:2px}
+  .item{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+  .item:first-child{border-top:0}.item b{display:block}.item .acoes{display:flex;gap:6px;flex:none}
+  .item button{width:auto;margin:0;padding:9px 12px;font-size:14px}
+  .chip{display:inline-block;font-size:12px;font-weight:700;padding:2px 8px;border-radius:10px;background:#e8f1fb;color:var(--brand)}
+  .chip.warn{background:#fff3df;color:#8a6414}.chip.ok{background:#e1f6ea;color:#157347}
+  textarea{width:100%;min-height:120px;font:inherit;font-size:14px;padding:10px;border:1px solid var(--line);border-radius:12px}
+  /* sala */
+  #sala{position:fixed;inset:0;background:#0b2236;display:none;flex-direction:column}
+  #sala.on{display:flex}
+  #remoto{flex:1;width:100%;min-height:0;object-fit:contain;background:#000}
+  #local{position:absolute;right:12px;top:12px;width:28vw;max-width:170px;border-radius:12px;border:2px solid rgba(255,255,255,.6);background:#000;transform:scaleX(-1)}
+  #estado{position:absolute;left:12px;top:12px;right:200px;color:#fff;font-size:14px;font-weight:700;text-shadow:0 1px 3px #000}
+  .barra{display:flex;gap:10px;justify-content:center;padding:12px 12px calc(12px + env(safe-area-inset-bottom));background:#0b2236}
+  .barra button{width:auto;margin:0;padding:12px 16px;font-size:15px;background:#24405c}
+  .barra button.off{background:#8a6414}.barra button.fim{background:#c62828}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap" id="pagina">
+  <div class="card"><div class="top" id="top">Teleconsulta</div><div class="bd" id="bd">Aguarde um instante…</div></div>
+  <p class="nota" style="text-align:center;margin-top:14px">PEP Clínico · vídeo direto entre os aparelhos, criptografado e sem gravação</p>
+</div>
+<div id="sala">
+  <video id="remoto" autoplay playsinline></video>
+  <video id="local" autoplay playsinline muted></video>
+  <div id="estado">Conectando…</div>
+  <div class="barra">
+    <button id="b-mic">🎙️ Microfone</button><button id="b-cam">📷 Câmera</button><button id="b-fim" class="fim">Encerrar</button>
+  </div>
+</div>
+<script src="./vendor/supabase.js"></script>
+<script>
+var SUPABASE_URL = "https://joygodczajayygjxerno.supabase.co", SUPABASE_ANON_KEY = "sb_publishable_kk6ty_YczpR02xLJouj8EA_-oRjTsT6";
+var FUNC = SUPABASE_URL + "/functions/v1/teleconsulta";
+var token = (location.hash || "").replace(/^#/, "");
+var ehPaciente = /^[A-Za-z0-9_-]{20,80}$/.test(token);
+var sb = null, jwt = null;
+var top_ = document.getElementById("top"), bd = document.getElementById("bd");
+var MOTIVOS = { cedo: "A sala abre 30 minutos antes do horário da consulta. Volte um pouco mais perto da hora.",
+  aguardando_pagamento: "A sala libera assim que o pagamento da consulta for confirmado. Use o link da sua consulta para pagar.",
+  nao_confirmada: "O consultório ainda não confirmou esta consulta.", consulta_encerrada: "Esta consulta já foi encerrada ou cancelada.",
+  consulta_presencial: "Esta consulta é presencial.", sem_horario: "Esta consulta está sem horário definido. Fale com o consultório." };
+function el(t, txt, cls) { var e = document.createElement(t); if (txt != null) e.textContent = txt; if (cls) e.className = cls; return e; }
+function limpa() { while (bd.firstChild) bd.removeChild(bd.firstChild); }
+function erro(t, x) { top_.textContent = t; top_.className = "top err"; limpa(); bd.appendChild(el("p", x)); }
+function fmtHora(iso) { return iso ? new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" }) : "—"; }
+function fmtData(iso) { return iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—"; }
+function dataBR(d) { var p = String(d || "").split("-"); return p.length === 3 ? p[2] + "/" + p[1] : d; }
+function api(acao, extra, keep) {
+  var corpo = { acao: acao }; if (ehPaciente) corpo.token = token; for (var k in (extra || {})) corpo[k] = extra[k];
+  var h = { "Content-Type": "application/json" }; if (!ehPaciente && jwt) h.Authorization = "Bearer " + jwt;
+  return fetch(FUNC, { method: "POST", headers: h, body: JSON.stringify(corpo), keepalive: !!keep })
+    .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { s: r.status, j: j }; }); });
+}
+
+// ================= conexão de vídeo (WebRTC) =================
+var T = { lado: null, agenda: null, cursor: 0, ice: [], pc: null, n: 0, fila: [], local: null, conectado: false, avisou: false, timer: null, saindo: false, iceBuf: [], iceT: null, resumo: null };
+function estado(t) { document.getElementById("estado").textContent = t; }
+function credito() { return ehPaciente ? {} : { agenda_id: T.agenda }; }
+function sinal(tipo, dado) { return api("sinal", Object.assign(credito(), { tipo: tipo, dado: dado })); }
+function mandarIce(c) { T.iceBuf.push(c); if (T.iceT) return; T.iceT = setTimeout(function () { var cs = T.iceBuf; T.iceBuf = []; T.iceT = null; sinal("ice", { n: T.n, cs: cs }); }, 250); }
+function novaPc() {
+  if (T.pc) { try { T.pc.close(); } catch (e) {} }
+  T.fila = []; T.conectado = false;
+  var pc = new RTCPeerConnection({ iceServers: T.ice });
+  T.local.getTracks().forEach(function (tr) { pc.addTrack(tr, T.local); });
+  pc.ontrack = function (ev) { var v = document.getElementById("remoto"); if (v.srcObject !== ev.streams[0]) v.srcObject = ev.streams[0]; };
+  pc.onicecandidate = function (ev) { if (ev.candidate) mandarIce(ev.candidate.toJSON()); };
+  pc.onconnectionstatechange = function () {
+    if (pc !== T.pc) return;
+    var s = pc.connectionState;
+    if (s === "connected") { T.conectado = true; estado(""); }
+    else if (s === "disconnected") estado("Conexão instável… tentando manter");
+    else if (s === "failed") { T.conectado = false; estado("A conexão caiu. Tentando de novo…"); if (T.lado === "medico") setTimeout(oferecer, 1500); }
+  };
+  T.pc = pc; return pc;
+}
+function aplicarFila() { var f = T.fila; T.fila = []; f.forEach(function (c) { T.pc.addIceCandidate(c).catch(function () {}); }); }
+function oferecer() {
+  if (T.saindo) return;
+  T.n = Date.now(); var pc = novaPc(); estado("Chamando o paciente…");
+  pc.createOffer().then(function (o) { return pc.setLocalDescription(o); })
+    .then(function () { return sinal("oferta", { n: T.n, sdp: pc.localDescription }); });
+}
+function tratar(s) {
+  var d = s.dado || {};
+  if (s.tipo === "tchau") { if (T.pc) { try { T.pc.close(); } catch (e) {} T.pc = null; } T.conectado = false; document.getElementById("remoto").srcObject = null;
+    estado(T.lado === "medico" ? "O paciente saiu da sala. Aguardando…" : "O médico saiu da sala. Aguarde ou feche esta página."); return; }
+  if (T.lado === "medico") {
+    if (s.tipo === "oi" || s.tipo === "presente") oferecer();
+    else if (s.tipo === "resposta" && d.n === T.n && T.pc) T.pc.setRemoteDescription(d.sdp).then(aplicarFila).catch(function () {});
+  } else {
+    if (s.tipo === "oi") sinal("presente", null);
+    else if (s.tipo === "oferta") {
+      T.n = d.n; var pc = novaPc(); estado("Conectando com o médico…");
+      pc.setRemoteDescription(d.sdp).then(function () { aplicarFila(); return pc.createAnswer(); })
+        .then(function (a) { return pc.setLocalDescription(a); })
+        .then(function () { return sinal("resposta", { n: d.n, sdp: pc.localDescription }); });
+    }
+  }
+  if (s.tipo === "ice" && d.n === T.n && T.pc) (d.cs || []).forEach(function (c) {
+    if (T.pc.remoteDescription) T.pc.addIceCandidate(c).catch(function () {}); else T.fila.push(c); });
+}
+function ouvir() {
+  if (T.saindo) return;
+  var extra = Object.assign(credito(), { desde: T.cursor }); if (T.conectado && !T.avisou) { extra.conectado = true; T.avisou = true; }
+  api("sinais", extra).then(function (r) {
+    if (r.s === 200 && r.j.ok) r.j.sinais.forEach(function (s) { T.cursor = Math.max(T.cursor, s.id); tratar(s); });
+    else if (r.s === 409 || r.s === 401 || r.s === 403) { estado("A sala foi fechada."); T.saindo = true; return; }
+  }).catch(function () {}).then(function () { T.timer = setTimeout(ouvir, T.conectado ? 3500 : 1200); });
+}
+function entrarNaSala(extra) {
+  return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } } })
+    .then(function (m) { T.local = m; return api("entrar", Object.assign(credito(), extra || {})); })
+    .then(function (r) {
+      if (r.s !== 200 || !r.j.ok) { T.local.getTracks().forEach(function (t) { t.stop(); }); throw r; }
+      T.lado = r.j.lado; T.cursor = r.j.cursor; T.ice = r.j.ice; T.saindo = false; T.avisou = false;
+      document.getElementById("local").srcObject = T.local; document.getElementById("sala").classList.add("on"); document.getElementById("pagina").hidden = true;
+      estado(T.lado === "medico" ? "Aguardando o paciente entrar…" : "Aguardando o médico…");
+      sinal("oi", null); ouvir();
+    });
+}
+function sair() {
+  T.saindo = true; clearTimeout(T.timer);
+  sinal("tchau", null);
+  if (T.pc) { try { T.pc.close(); } catch (e) {} T.pc = null; }
+  if (T.local) T.local.getTracks().forEach(function (t) { t.stop(); });
+  document.getElementById("sala").classList.remove("on"); document.getElementById("pagina").hidden = false;
+  return api("sair", credito(), true);
+}
+document.getElementById("b-mic").onclick = function () { var t = T.local && T.local.getAudioTracks()[0]; if (!t) return; t.enabled = !t.enabled; this.className = t.enabled ? "" : "off"; this.textContent = t.enabled ? "🎙️ Microfone" : "🔇 Mudo"; };
+document.getElementById("b-cam").onclick = function () { var t = T.local && T.local.getVideoTracks()[0]; if (!t) return; t.enabled = !t.enabled; this.className = t.enabled ? "" : "off"; this.textContent = t.enabled ? "📷 Câmera" : "🚫 Câmera"; };
+document.getElementById("b-fim").onclick = function () { if (!confirm("Encerrar a teleconsulta?")) return;
+  sair().then(function (r) { if (T.lado === "medico") registro(r.j); else { top_.textContent = "Teleconsulta encerrada"; top_.className = "top mut"; limpa(); bd.appendChild(el("p", "Obrigado. Você pode fechar esta página.")); } }); };
+window.addEventListener("pagehide", function () { if (T.lado && !T.saindo) { sinal("tchau", null); api("sair", credito(), true); } });
+function falhaMidia(e) {
+  if (e && e.name) return alert(e.name === "NotAllowedError" ? "Permita o uso da câmera e do microfone no navegador para entrar." : "Não consegui abrir a câmera ou o microfone (" + e.name + ").");
+  var m = e && e.j && e.j.erro; alert(MOTIVOS[m] || "Não foi possível entrar agora. Tente de novo.");
+}
+function suportado() { return !!(window.RTCPeerConnection && navigator.mediaDevices && navigator.mediaDevices.getUserMedia); }
+
+// ================= paciente =================
+function telaPaciente(c) {
+  limpa(); top_.textContent = (c.nome ? "Olá, " + c.nome + "! " : "") + "Teleconsulta"; top_.className = "top";
+  bd.appendChild(el("p", "Consulta de " + dataBR(c.data) + " às " + (c.hora || "") + "."));
+  if (!c.pode) { top_.className = "top mut"; bd.appendChild(el("p", MOTIVOS[c.motivo] || "A sala não está disponível agora.")); var r = el("button", "Verificar de novo", "sec"); r.onclick = abrirPaciente; bd.appendChild(r); return; }
+  if (!suportado()) { bd.appendChild(el("p", "Este navegador não faz chamada de vídeo. Abra o link no Chrome, Safari ou Edge atualizados.")); return; }
+  bd.appendChild(el("p", "Escolha um lugar reservado, com boa luz e internet estável. Use fone de ouvido se puder.", "nota"));
+  var cb = null;
+  if (!c.consentimento_em) {
+    var lab = el("label", null, "termo"); cb = el("input"); cb.type = "checkbox";
+    lab.appendChild(cb); lab.appendChild(el("span", "Autorizo ser atendido(a) por teleconsulta, conforme a Resolução CFM 2.314/2022. Entendo que o exame físico a distância tem limites e que o médico pode pedir uma consulta presencial. A chamada é direta entre os aparelhos, criptografada e não é gravada. O atendimento será registrado no meu prontuário."));
+    bd.appendChild(lab);
+  }
+  var b = el("button", "Entrar na sala"); bd.appendChild(b);
+  b.onclick = function () { if (cb && !cb.checked) return alert("Para entrar, marque a autorização da teleconsulta."); b.disabled = true;
+    entrarNaSala({ aceite: cb ? true : undefined }).catch(function (e) { b.disabled = false; falhaMidia(e); }); };
+}
+function abrirPaciente() { api("sala").then(function (r) { if (r.s === 200 && r.j.ok) telaPaciente(r.j); else erro("Link não encontrado", "Este link não é válido. Fale com o consultório."); })
+  .catch(function () { erro("Sem conexão", "Verifique a internet e tente de novo."); }); }
+
+// ================= médico =================
+function registro(j) {
+  T.lado = null; limpa(); top_.textContent = "Teleconsulta encerrada"; top_.className = "top mut";
+  var linhas = ["Teleconsulta por vídeo (Resolução CFM 2.314/2022), paciente em ambiente remoto."];
+  if (j && j.consentimento_em) linhas.push("Termo de consentimento da teleconsulta aceito pelo paciente em " + fmtData(j.consentimento_em) + " às " + fmtHora(j.consentimento_em) + ".");
+  if (j && j.conectado_em) linhas.push("Chamada de " + fmtHora(j.conectado_em) + " a " + fmtHora(j.encerrado_em) + (j.duracao_seg != null ? " (" + Math.max(1, Math.round(j.duracao_seg / 60)) + " min)" : "") + ", conexão direta criptografada entre os aparelhos, sem gravação.");
+  else linhas.push("Não houve conexão de vídeo registrada.");
+  bd.appendChild(el("p", "Texto para colar na evolução do prontuário:"));
+  var ta = el("textarea"); ta.value = linhas.join(" "); bd.appendChild(ta);
+  var c = el("button", "Copiar texto"); c.onclick = function () { navigator.clipboard.writeText(ta.value).then(function () { c.textContent = "Copiado ✓"; }); }; bd.appendChild(c);
+  var v = el("button", "Voltar à lista", "sec"); v.onclick = listaMedico; bd.appendChild(v);
+}
+function linkPaciente(id, btn) {
+  btn.disabled = true;
+  api("link", { agenda_id: id }).then(function (r) {
+    btn.disabled = false; if (r.s !== 200 || !r.j.ok) return alert("Não consegui criar o link.");
+    var url = location.origin + location.pathname + "#" + r.j.token;
+    var msg = "Olá! Este é o link da sua teleconsulta. Abra no horário marcado (a sala abre 30 minutos antes): " + url;
+    if (navigator.share) navigator.share({ text: msg }).catch(function () {});
+    else navigator.clipboard.writeText(msg).then(function () { alert("Link copiado. Cole na conversa do WhatsApp do paciente."); });
+  }).catch(function () { btn.disabled = false; alert("Sem conexão."); });
+}
+function listaMedico() {
+  T.agenda = null; limpa(); top_.textContent = "Teleconsultas de hoje e amanhã"; top_.className = "top";
+  bd.appendChild(el("p", "Carregando…", "nota"));
+  api("minhas").then(function (r) {
+    limpa();
+    if (r.s === 401) return semLogin();
+    if (r.s === 403) return erro("Sem permissão", "Só médicos da equipe abrem a sala de teleconsulta.");
+    var cs = (r.j && r.j.consultas) || [];
+    if (!cs.length) bd.appendChild(el("p", "Nenhuma consulta marcada para hoje ou amanhã."));
+    cs.forEach(function (c) {
+      var it = el("div", null, "item"), info = el("div");
+      info.appendChild(el("b", dataBR(c.data) + " " + (c.hora || "") + " · " + (c.nome || "Paciente")));
+      var ch = el("span", c.modalidade === "online" ? "Online" : (c.modalidade || c.tipo || "Consulta"), "chip");
+      info.appendChild(ch);
+      if (c.pagamento_status) { info.appendChild(document.createTextNode(" ")); info.appendChild(el("span", /^(pago|confirmado|recebido|isento)$/.test(c.pagamento_status) ? "Pago" : "Pagamento pendente", "chip " + (/^(pago|confirmado|recebido|isento)$/.test(c.pagamento_status) ? "ok" : "warn"))); }
+      var ac = el("div", null, "acoes"), bl = el("button", "Link", "sec"), be = el("button", "Entrar");
+      bl.onclick = function () { linkPaciente(c.agenda_id, bl); };
+      be.onclick = function () { if (!suportado()) return alert("Este navegador não faz chamada de vídeo."); T.agenda = c.agenda_id; be.disabled = true; entrarNaSala().catch(function (e) { be.disabled = false; falhaMidia(e); }); };
+      ac.appendChild(bl); ac.appendChild(be); it.appendChild(info); it.appendChild(ac); bd.appendChild(it);
+    });
+    bd.appendChild(el("p", "O paciente entra pelo link da consulta ou pelo link desta tela. Ele aceita o termo da teleconsulta antes de entrar.", "nota"));
+  }).catch(function () { erro("Sem conexão", "Verifique a internet e tente de novo."); });
+}
+function semLogin() { erro("Entre no PEP primeiro", "Abra o PEP Clínico neste navegador, faça login e volte a esta página."); var a = el("a", "Abrir o PEP", "btn"); a.href = "./"; bd.appendChild(a); }
+function abrirMedico() {
+  if (!window.supabase) return erro("Falha ao carregar", "Recarregue a página.");
+  sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  sb.auth.getSession().then(function (r) { var s = r.data && r.data.session; if (!s) return semLogin(); jwt = s.access_token; listaMedico(); });
+  sb.auth.onAuthStateChange(function (_e, s) { if (s) jwt = s.access_token; });
+}
+if (ehPaciente) abrirPaciente(); else abrirMedico();
+</script>
+</body>
+</html>
