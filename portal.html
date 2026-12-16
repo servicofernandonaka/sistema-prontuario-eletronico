@@ -14,9 +14,12 @@
     background:radial-gradient(60vmax 40vmax at 10% -10%,#cfe6fb,transparent 60%),radial-gradient(50vmax 40vmax at 100% 0,#d6f4ee,transparent 60%),var(--bg)}
   .wrap{max-width:520px;margin:0 auto}
   .card{background:#fff;border:1px solid var(--line);border-radius:22px;overflow:hidden;box-shadow:0 18px 40px -18px rgba(17,42,68,.3);margin-top:12px}
-  .top{padding:20px;color:#fff;background:linear-gradient(125deg,#0b4f86,#1a7fcf 55%,#12b5a2)}
+  .top{position:relative;padding:20px;color:#fff;background:linear-gradient(125deg,#0b4f86,#1a7fcf 55%,#12b5a2)}
   .top h1{margin:0;font-size:21px;font-weight:800}.top p{margin:2px 0 0;opacity:.9;font-size:14px}
   .top.err{background:linear-gradient(125deg,#9b1c1c,#c62828)}
+  .top.com-sair{padding-right:92px}
+  .top button.sair-topo{position:absolute;top:16px;right:16px;display:inline-block;width:auto;margin:0;padding:7px 14px;font-size:13.5px;font-weight:800;color:#fff;
+    background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.6);border-radius:20px;box-shadow:none}
   .bd{padding:18px 20px 20px}
   .abas{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:#f1f6fb;border-bottom:1px solid var(--line);padding:6px}
   .abas button{margin:0;padding:9px 2px;font-size:12px;font-weight:700;border-radius:12px;background:transparent;color:var(--mut);box-shadow:none;border:0}
@@ -63,7 +66,8 @@
 <body>
 <div class="wrap">
   <div class="card">
-    <div class="top" id="top"><h1 id="t1">Portal do paciente</h1><p id="t2">Carregando…</p></div>
+    <div class="top" id="top"><h1 id="t1">Portal do paciente</h1><p id="t2">Carregando…</p>
+      <button type="button" class="sair-topo" id="sairTopo" hidden>Sair</button></div>
     <div class="abas" id="abas" hidden>
       <button type="button" data-aba="consultas"><span>🗓️</span>Consultas</button>
       <button type="button" data-aba="marcar"><span>➕</span>Marcar</button>
@@ -80,7 +84,7 @@
 <script>
 var FUNC = "https://joygodczajayygjxerno.supabase.co/functions/v1/portal-paciente";
 var CHAVE = "pep_portal_sessao";
-var bd = document.getElementById("bd"), abas = document.getElementById("abas"), dados = null, abaAtual = "consultas";
+var bd = document.getElementById("bd"), abas = document.getElementById("abas"), sairTopo = document.getElementById("sairTopo"), dados = null, abaAtual = "consultas";
 var SEML = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"], SEM = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
 var MESL = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"], MES = ["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 function el(t, txt, cls) { var e = document.createElement(t); if (txt != null) e.textContent = txt; if (cls) e.className = cls; return e; }
@@ -95,8 +99,9 @@ function dt(iso) { var p = iso.split("-"); return new Date(+p[0], +p[1] - 1, +p[
 function dataLonga(iso) { var d = dt(iso); return SEML[d.getDay()] + ", " + d.getDate() + " de " + MESL[d.getMonth()]; }
 function dataCurta(iso) { var d = dt(iso); return d.getDate() + " " + MES[d.getMonth()] + " " + d.getFullYear(); }
 function quando(isoTs) { var d = new Date(isoTs); return d.toLocaleDateString("pt-BR") + " às " + d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }); }
-function titulo(a, b, erro) { document.getElementById("t1").textContent = a; document.getElementById("t2").textContent = b || ""; document.getElementById("top").className = "top" + (erro ? " err" : ""); }
-function fim(t, txt, semVoltar) { abas.hidden = true; titulo(t, "", true); limpa(bd); bd.appendChild(el("p", txt));
+function titulo(a, b, erro) { document.getElementById("t1").textContent = a; document.getElementById("t2").textContent = b || ""; document.getElementById("top").className = "top" + (erro ? " err" : "") + (sairTopo.hidden ? "" : " com-sair"); }
+function mostrarSair(sim) { sairTopo.hidden = !sim; document.getElementById("top").classList.toggle("com-sair", !!sim); }
+function fim(t, txt, semVoltar) { abas.hidden = true; mostrarSair(false); titulo(t, "", true); limpa(bd); bd.appendChild(el("p", txt));
   if (!semVoltar) { var b = el("button", "Entrar com CPF e código por e-mail", "sec"); b.onclick = function () { history.replaceState(null, "", location.pathname); telaLogin(); }; bd.appendChild(b); } }
 function semRede() { alert("Sem conexão. Verifique a internet e tente de novo."); }
 
@@ -193,7 +198,7 @@ function carregar() {
   return chamar("inicio").then(function (r) {
     if (!(r.s === 200 && r.j.ok)) { fim("Não foi possível abrir", "Tente de novo em alguns minutos."); return; }
     dados = r.j; titulo("Olá, " + (dados.nome || "paciente") + "!", dados.medico ? "Seu portal com " + dados.medico : "Seu portal de saúde");
-    abas.hidden = false; mostrar(abaAtual);
+    abas.hidden = false; mostrarSair(true); mostrar(abaAtual);
   }).catch(function (e) { if (e.message !== "sessao") fim("Sem conexão", "Não consegui abrir agora. Verifique a internet e tente de novo."); });
 }
 Array.prototype.forEach.call(abas.querySelectorAll("button"), function (b) { b.onclick = function () { mostrar(b.dataset.aba); }; });
@@ -405,9 +410,11 @@ function abaAcessos() {
   if (!box.children.length) box.appendChild(el("div", "Nenhum registro.", "vazio"));
   bd.appendChild(box); bd.appendChild(sair());
 }
-function sair() { var b = el("button", "Desconectar este aparelho", "sec"); b.onclick = function () {
+function sairAgora() {
   if (!confirm("Desconectar este aparelho? Para entrar de novo, você vai precisar do código por e-mail ou de um novo link do consultório.")) return;
-  chamar("sair").catch(function () {}).then(function () { gravarSessao(""); fim("Aparelho desconectado", "Você saiu do portal. Para entrar de novo, use o seu CPF e o código por e-mail, ou peça um novo link ao consultório."); }); }; return b; }
+  chamar("sair").catch(function () {}).then(function () { gravarSessao(""); fim("Aparelho desconectado", "Você saiu do portal. Para entrar de novo, use o seu CPF e o código por e-mail, ou peça um novo link ao consultório."); }); }
+sairTopo.onclick = sairAgora;
+function sair() { var b = el("button", "Desconectar este aparelho", "sec"); b.onclick = sairAgora; return b; }
 
 // ---------- início da página ----------
 var mh = /^#c=([A-Za-z0-9_-]{20,80})$/.exec(location.hash || "");
