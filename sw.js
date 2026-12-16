@@ -12,7 +12,7 @@ const VERSAO='2026-12-16.1';
 const CACHE='pep-'+VERSAO;
 const FIXOS=['./vendor/supabase.js','./vendor/jszip.min.js','./vendor/pdf-lib.min.js','./vendor/xlsx.full.min.js','./vendor/qrcode.js',
   './vendor/pdf.min.js','./vendor/pdf.worker.min.js','./icon-192.png','./icon-512.png','./apple-touch-icon.png','./manifest.webmanifest'];
-const SHELL=['./','./index.html','./assinador.js',...FIXOS];
+const SHELL=['./','./index.html','./assinador.js','./cronicos.js',...FIXOS];
 
 self.addEventListener('install',e=>{
   e.waitUntil((async()=>{

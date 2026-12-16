@@ -16,6 +16,7 @@
 <script src="./vendor/jszip.min.js"></script>
 <script src="./vendor/pdf-lib.min.js"></script>
 <script src="./vendor/xlsx.full.min.js"></script>
+<script src="./cronicos.js"></script>
 <style>
 [hidden]{display:none !important}
   /* Paleta clara derivada das cores do e-SUS APS PEC — azul #0a5c9e e o
@@ -6020,26 +6021,33 @@ async function todos(tab,cols){
 const diasDesde=iso=>iso?Math.floor((Date.now()-new Date(/^\d{4}-\d{2}-\d{2}$/.test(iso)?iso+'T12:00:00':iso))/864e5):null;
 const haQuanto=d=>d==null?'nunca':d<60?'há '+d+' dias':'há '+Math.round(d/30.44)+' meses';
 
+// ---------- exames de controle de crônicos (regras e prazos em cronicos.js) ----------
+function pendCronicos(probs,res,anos,fem){
+  if(!window.CRONICOS) return [];
+  const r=(res||[]).map(x=>({analito:x.analito||analitoDe(x.exame||''),data_coleta:x.data_coleta,valor:x.valor}));
+  try{ return CRONICOS.pendencias(probs,r,{anos,fem,ckdEpi:ckdEpi2021,hoje:hojeISO()}); }catch(e){ console.error(e); return []; }
+}
 // ---------- busca ativa ----------
-// Critérios do painel (ajuste aqui se a sua equipe usa outros prazos)
+// Critérios do painel (ajuste aqui se a sua equipe usa outros prazos). Os prazos dos EXAMES de
+// controle por condição ficam em cronicos.js (e na tela "Prazos dos exames").
 const BA={consulta_cronico:180, pa:180, hba1c:180, creatinina:365, microalb:365, consulta_idoso:365, idade_idoso:60};
 let baCache=null;
 async function dadosBusca(){
   const [pacs,probs,ats]=await Promise.all([todos('pep_pacientes','*'),
     todos('pep_problemas','paciente_id,descricao,cid10,situacao'),
     todos('pep_atendimentos','paciente_id,data_atendimento,pa_sistolica,pa_diastolica'+(retornoOK?',retorno_previsto':''))]);
-  let res=[]; try{ res=await todos('pep_resultados','paciente_id,analito,exame,data_coleta'); }catch(e){ res=[]; }
+  let res=[]; try{ res=await todos('pep_resultados','paciente_id,analito,exame,data_coleta,valor'); }catch(e){ res=[]; }
   let vacs=[]; if(vacinasOK){ try{ vacs=await todos('pep_vacinas','paciente_id,imuno,data'); }catch(e){ vacs=[]; } }
   if(!analitos.length) await carregarAnalitos();
-  const idx=new Map(pacs.map(p=>[p.id,{p,has:false,dm:false,idoso:false,ultCons:null,ultPA:null,pa:null,ex:{},vac:[]}]));
-  for(const pb of probs){ const r=idx.get(pb.paciente_id); if(!r||pb.situacao!=='ativo') continue;
+  const idx=new Map(pacs.map(p=>[p.id,{p,has:false,dm:false,idoso:false,ultCons:null,ultPA:null,pa:null,ex:{},vac:[],probs:[],res:[]}]));
+  for(const pb of probs){ const r=idx.get(pb.paciente_id); if(!r||pb.situacao!=='ativo') continue; r.probs.push(pb);
     const cid=String(pb.cid10||'').toUpperCase(), d=semAc(pb.descricao);
     if(/^I1[0-5]/.test(cid)||/hipertens|\bhas\b/.test(d)) r.has=true;
     if(/^E1[0-4]/.test(cid)||/diabet|\bdm ?[12]?\b/.test(d)) r.dm=true; }
   for(const a of ats){ const r=idx.get(a.paciente_id); if(!r) continue;
     if(!r.ultCons||a.data_atendimento>r.ultCons){ r.ultCons=a.data_atendimento; r.retorno=a.retorno_previsto||null; }
     if(a.pa_sistolica&&(!r.ultPA||a.data_atendimento>r.ultPA)){ r.ultPA=a.data_atendimento; r.pa=[a.pa_sistolica,a.pa_diastolica]; } }
-  for(const x of res){ const r=idx.get(x.paciente_id); if(!r) continue;
+  for(const x of res){ const r=idx.get(x.paciente_id); if(!r) continue; r.res.push(x);
     const k=x.analito||analitoDe(x.exame||''); if(!k) continue;
     if(!r.ex[k]||x.data_coleta>r.ex[k]) r.ex[k]=x.data_coleta; }
   for(const v of vacs){ const r=idx.get(v.paciente_id); if(r) r.vac.push({imuno:v.imuno,data:v.data}); }
@@ -6047,19 +6055,20 @@ async function dadosBusca(){
   for(const r of idx.values()){
     const anos=r.p.data_nascimento?anosCompletos(r.p.data_nascimento):null;
     r.idoso=anos!=null&&anos>=BA.idade_idoso;
-    if(!r.has&&!r.dm&&!r.idoso) continue;
+    const cc=window.CRONICOS?CRONICOS.condicoes(r.probs):{}; r.drc=!!cc.drc; r.dlp=!!cc.dlp; r.hipotireo=!!cc.hipotireo;
+    if(!r.has&&!r.dm&&!r.idoso&&!r.drc&&!r.dlp&&!r.hipotireo) continue;
     const pend=[], dc=diasDesde(r.ultCons);
     const venc=(rot,d,lim)=>{ if(d==null||d>lim) pend.push({t:rot+' '+haQuanto(d),d:d==null?99999:d}); };
-    if(r.has||r.dm) venc('Consulta',dc,BA.consulta_cronico);
+    if(r.has||r.dm||r.drc) venc('Consulta',dc,BA.consulta_cronico);
     else venc('Consulta',dc,BA.consulta_idoso);
     if(r.has){ venc('PA',diasDesde(r.ultPA),BA.pa);
       if(r.pa&&(r.pa[0]>=140||r.pa[1]>=90)) pend.push({t:'Última PA '+r.pa[0]+'/'+r.pa[1],d:0}); }
     if(r.retorno&&r.retorno<hojeISO()) pend.push({t:'Retorno atrasado desde '+dataBRsimples(r.retorno),d:diasDesde(r.retorno)});
-    if(r.dm){ venc('HbA1c',diasDesde(r.ex.hba1c),BA.hba1c); venc('Microalbuminúria',diasDesde(r.ex.microalb),BA.microalb); }
-    if(r.has||r.dm) venc('Creatinina',diasDesde(r.ex.creatinina),BA.creatinina);
+    const exc=pendCronicos(r.probs,r.res,anos,r.p.sexo?sexoFem(r.p):null);
+    exc.forEach(i=>pend.push({t:i.curto,d:i.dias==null?99999:i.dias,ex:true,det:i.txt}));
     if(vacinasOK){ const pv=pendenciasVacina(r.vac,{idade:anos,has:r.has,dm:r.dm}).find(x=>x.imuno==='influenza');
       if(pv) pend.push({t:'Influenza em atraso',d:5000}); }
-    linhas.push({p:r.p,anos,has:r.has,dm:r.dm,idoso:r.idoso,ultCons:r.ultCons,pend});
+    linhas.push({p:r.p,anos,has:r.has,dm:r.dm,idoso:r.idoso,drc:r.drc,dlp:r.dlp,hipotireo:r.hipotireo,ultCons:r.ultCons,pend,exAtraso:exc.length});
   }
   linhas.sort((a,b)=>b.pend.length-a.pend.length||(diasDesde(b.ultCons)??99999)-(diasDesde(a.ultCons)??99999));
   return linhas;
@@ -6124,11 +6133,13 @@ async function renderPainel(c){
 }
 
 async function renderBuscaAtiva(c){
-  c.innerHTML='<div class="phead"><div><div class="nm">Busca ativa</div><div class="mt">Hipertensos, diabéticos e pessoas com '+BA.idade_idoso+
-    ' anos ou mais com acompanhamento em atraso</div></div><div class="sp"></div>'+
-    '<button class="btn ghost" id="ba-csv">Exportar lista (CSV)</button><button class="btn ghost" id="ba-imp">Imprimir lista</button>'+
+  c.innerHTML='<div class="phead"><div><div class="nm">Busca ativa</div><div class="mt">Doenças crônicas e pessoas com '+BA.idade_idoso+
+    ' anos ou mais com acompanhamento ou exame de controle em atraso</div></div><div class="sp"></div>'+
+    '<button class="btn ghost" id="ba-prazos">Prazos dos exames</button><button class="btn ghost" id="ba-csv">Exportar lista (CSV)</button><button class="btn ghost" id="ba-imp">Imprimir lista</button>'+
     '<button class="btn ghost" id="ba-atual">Atualizar</button></div><div id="ba-corpo"><div class="muted">Carregando…</div></div>';
   $('ba-atual').onclick=()=>{ baCache=null; renderMain(); };
+  $('ba-prazos').onclick=()=>{ if(!window.CRONICOS){ toast('Não carreguei o cronicos.js — recarregue a página com internet',true); return; }
+    CRONICOS.abrirConfig(()=>{ baCache=null; toast('Prazos salvos ✓'); renderMain(); }); };
   let linhas;
   try{ linhas=baCache||(baCache=await dadosBusca()); }
   catch(err){ $('ba-corpo').innerHTML='<div class="empty">Não consegui montar o painel: '+esc(err.message||err)+'</div>'; return; }
@@ -6136,33 +6147,38 @@ async function renderBuscaAtiva(c){
   const f=JSON.parse((()=>{ try{ return localStorage.getItem('pep_ba_filtro')||'{}'; }catch(e){ return '{}'; } })());
   const corpo=$('ba-corpo');
   const kp=(rot,l)=>'<div class="ba-kpi"><div class="n">'+l.length+(l.filter(x=>x.pend.length).length?' <small>'+l.filter(x=>x.pend.length).length+' em atraso</small>':'')+'</div><div class="l">'+rot+'</div></div>';
+  const GR=[['has','Hipertensos','HAS'],['dm','Diabéticos','DM'],['drc','Doença renal crônica','DRC'],['dlp','Dislipidemia','DLP'],['hipotireo','Hipotireoidismo','Hipotireo']];
+  const kpEx=l=>'<div class="ba-kpi"><div class="n">'+l.filter(x=>x.exAtraso).length+'</div><div class="l">Com exame de controle atrasado</div></div>';
   corpo.innerHTML='<div class="ba-kpis">'+kp('Hipertensos',linhas.filter(x=>x.has))+kp('Diabéticos',linhas.filter(x=>x.dm))+
     kp(BA.idade_idoso+' anos ou mais',linhas.filter(x=>x.idoso))+'</div>'+
-    '<div class="ba-filtros"><select id="ba-grupo" class="f"><option value="">Todos os grupos</option><option value="has">Hipertensos</option>'+
-    '<option value="dm">Diabéticos</option><option value="idoso">'+BA.idade_idoso+' anos ou mais</option></select>'+
+    '<div class="ba-kpis">'+GR.slice(2).map(g=>kp(g[1],linhas.filter(x=>x[g[0]]))).join('')+kpEx(linhas)+'</div>'+
+    '<div class="ba-filtros"><select id="ba-grupo" class="f"><option value="">Todos os grupos</option>'+
+    GR.map(g=>'<option value="'+g[0]+'">'+g[1]+'</option>').join('')+'<option value="idoso">'+BA.idade_idoso+' anos ou mais</option></select>'+
     '<label style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="ba-so" style="width:auto"> Só com pendência</label>'+
+    '<label style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="ba-soex" style="width:auto"> Só exame atrasado</label>'+
     '<span class="muted" id="ba-n"></span></div>'+
     '<div class="card"><table><thead><tr><th>Paciente</th><th>Grupos</th><th>Pendências</th><th>Última consulta</th></tr></thead><tbody id="ba-tb"></tbody></table></div>'+
     '<div class="muted" style="margin-top:10px;line-height:1.5">Critérios: consulta a cada '+Math.round(BA.consulta_cronico/30)+' meses (HAS/DM) ou '+
     Math.round(BA.consulta_idoso/30)+' meses (só idade); PA a cada '+Math.round(BA.pa/30)+' meses e última PA ≥ 140/90 (HAS); HbA1c a cada '+Math.round(BA.hba1c/30)+
-    ' meses e microalbuminúria anual (DM); creatinina anual (HAS/DM). Grupos vêm da lista de problemas ativos (CID I10–I15 / E10–E14 ou descrição); exames, dos resultados lançados. '+
-    'Ajuste os prazos às metas da sua equipe e do município.</div>';
-  $('ba-grupo').value=f.g||''; $('ba-so').checked=f.so!==false;
-  const filtrar=()=>{ const g=$('ba-grupo').value, so=$('ba-so').checked;
-    try{ localStorage.setItem('pep_ba_filtro',JSON.stringify({g,so})); }catch(e){}
-    return linhas.filter(x=>(!g||x[g])&&(!so||x.pend.length)); };
+    ' meses. Exames de controle por condição (diabetes, hipertensão, DRC, dislipidemia, hipotireoidismo): prazos e fontes em "Prazos dos exames", onde dá para mudar. '+
+    'Grupos vêm da lista de problemas ativos (CID-10 ou descrição); exames, dos resultados lançados. Ajuste os prazos às metas da sua equipe e do município.</div>';
+  $('ba-grupo').value=f.g||''; $('ba-so').checked=f.so!==false; $('ba-soex').checked=!!f.ex;
+  const filtrar=()=>{ const g=$('ba-grupo').value, so=$('ba-so').checked, ex=$('ba-soex').checked;
+    try{ localStorage.setItem('pep_ba_filtro',JSON.stringify({g,so,ex})); }catch(e){}
+    return linhas.filter(x=>(!g||x[g])&&(!so||x.pend.length)&&(!ex||x.exAtraso)); };
+  const grupos=x=>GR.filter(g=>x[g[0]]).map(g=>g[2]).concat(x.idoso?['≥'+BA.idade_idoso]:[]);
   const desenhar=()=>{ const l=filtrar(); $('ba-n').textContent=l.length+' paciente(s)';
     $('ba-tb').innerHTML=l.length?l.map((x,i)=>'<tr><td><button class="ba-nome" data-i="'+linhas.indexOf(x)+'">'+esc(x.p.nome)+'</button>'+
       '<div class="muted" style="font-size:12px">'+[x.anos!=null?x.anos+' anos':'',x.p.telefone||''].filter(Boolean).map(esc).join(' · ')+'</div></td>'+
-      '<td>'+[x.has?'HAS':'',x.dm?'DM':'',x.idoso?'≥'+BA.idade_idoso:''].filter(Boolean).map(t=>'<span class="chip">'+t+'</span>').join(' ')+'</td>'+
-      '<td><div class="ba-pend">'+(x.pend.length?x.pend.map(pp=>'<span class="chip chip-red">'+esc(pp.t)+'</span>').join(''):'<span class="chip chip-ok">em dia</span>')+'</div></td>'+
+      '<td>'+grupos(x).map(t=>'<span class="chip">'+esc(t)+'</span>').join(' ')+'</td>'+
+      '<td><div class="ba-pend">'+(x.pend.length?x.pend.map(pp=>'<span class="chip chip-red"'+(pp.det?' title="'+esc(pp.det)+'"':'')+'>'+esc(pp.t)+'</span>').join(''):'<span class="chip chip-ok">em dia</span>')+'</div></td>'+
       '<td>'+(x.ultCons?esc(dataBRsimples(x.ultCons)):'<span class="muted">nunca</span>')+'</td></tr>').join('')
       :'<tr><td colspan="4" class="muted" style="padding:18px">Ninguém neste filtro.</td></tr>';
     $('ba-tb').querySelectorAll('.ba-nome').forEach(b=>b.onclick=async()=>{ const x=linhas[+b.dataset.i];
       tela=null; pacienteSel=x.p; atendAtual=null; renderSideList(); renderMain(); await carregarProblemasAlergias(); await carregarResultados(); renderMain(); }); };
-  $('ba-grupo').onchange=desenhar; $('ba-so').onchange=desenhar; desenhar();
-  const tabela=()=>filtrar().map(x=>[x.p.nome,x.anos??'',x.p.telefone||'',[x.has?'HAS':'',x.dm?'DM':'',x.idoso?'idoso':''].filter(Boolean).join(' '),
-    x.pend.map(pp=>pp.t).join('; ')||'em dia',x.ultCons?dataBRsimples(x.ultCons):'nunca']);
+  $('ba-grupo').onchange=desenhar; $('ba-so').onchange=desenhar; $('ba-soex').onchange=desenhar; desenhar();
+  const tabela=()=>filtrar().map(x=>[x.p.nome,x.anos??'',x.p.telefone||'',grupos(x).join(' '),
+    x.pend.map(pp=>pp.det||pp.t).join('; ')||'em dia',x.ultCons?dataBRsimples(x.ultCons):'nunca']);
   $('ba-csv').onclick=()=>baixarTexto(paraCSV([['Paciente','Idade','Telefone','Grupos','Pendências','Última consulta'],...tabela()]),
     'busca-ativa-'+hojeISO()+'.csv','text/csv');
   $('ba-imp').onclick=()=>{ const t=tabela();
@@ -6513,10 +6529,8 @@ function pendenciasClinicas(f,rasts,anos,fem){
   (f.encs||[]).forEach(e=>add('medio','Encaminhamento '+((STATUS_ENC[e.status]||e.status).toLowerCase())+': '+e.especialidade));
   const cond=(f.rev&&f.rev.cond)||condicoesAtivas(problemas);
   const pas=(f.ats||[]).filter(a=>a.pa_sistolica);
-  const exd=k=>{ const r=(resultados||[]).filter(x=>x.analito===k&&x.valor!=null).sort((a,b)=>String(b.data_coleta).localeCompare(String(a.data_coleta)))[0]; return r?diasDesde(r.data_coleta):null; };
   const venc=(rot,d,lim)=>{ if(d==null) add('medio',rot+': sem registro'); else if(d>lim) add('medio',rot+' vencido — último há '+Math.round(d/30)+' meses'); };
-  if(cond.dm){ venc('HbA1c',exd('hba1c'),BA.hba1c); venc('Microalbuminúria',exd('microalb'),BA.microalb); }
-  if(cond.dm||cond.has) venc('Creatinina',exd('creatinina'),BA.creatinina);
+  pendCronicos(problemas,resultados,anos,fem).forEach(i=>add('medio','Exame de controle: '+i.txt));
   if(cond.has) venc('Aferição de PA',pas.length?diasDesde(pas[0].data_atendimento):null,BA.pa);
   if(vacinasOK) pendenciasVacina(f.vacs,{idade:anos,has:cond.has,dm:cond.dm}).forEach(pv=>add('medio',pv.txt));
   if(anos!=null&&fem!=null) rastreamentos(anos,fem).filter(x=>x.aplica).forEach(item=>{ const st=statusRastreio(item,rasts);
@@ -7924,10 +7938,9 @@ async function docFolhaRosto(){
   const ult=f.ats[0];
   if(ult&&ult.retorno_previsto) pend.push('Retorno previsto para '+br(ult.retorno_previsto)+(ult.retorno_motivo?' — '+ult.retorno_motivo:'')+(ult.retorno_previsto<hojeISO()?' (atrasado)':''));
   f.encs.forEach(e=>pend.push('Encaminhamento para '+e.especialidade+': '+(STATUS_ENC[e.status]||e.status).toLowerCase()+' desde '+br(e.criado_em)+(e.data_agendada?' (agendado para '+br(e.data_agendada)+')':'')));
-  const cond=f.rev.cond, ex=k=>{ const r=resultados.filter(x=>x.analito===k).sort((a,b)=>String(b.data_coleta).localeCompare(String(a.data_coleta)))[0]; return r?diasDesde(r.data_coleta):null; };
+  const cond=f.rev.cond;
   const venc=(rot,d,lim)=>{ if(d==null||d>lim) pend.push(rot+': '+(d==null?'sem registro':'último '+haQuanto(d))); };
-  if(cond.dm){ venc('HbA1c',ex('hba1c'),BA.hba1c); venc('Microalbuminúria',ex('microalb'),BA.microalb); }
-  if(cond.dm||cond.has) venc('Creatinina',ex('creatinina'),BA.creatinina);
+  pendCronicos(problemas,resultados,f.anos,f.fem).forEach(i=>pend.push(i.txt));
   if(cond.has) venc('Aferição de PA',pas.length?diasDesde(pas[0].data_atendimento):null,BA.pa);
   if(vacinasOK) pendenciasVacina(f.vacs,{idade:f.anos,has:cond.has,dm:cond.dm}).forEach(pv=>pend.push(pv.txt));
   if(pend.length) secoes.push({t:'Pendências',txt:pend.join('\n')});
