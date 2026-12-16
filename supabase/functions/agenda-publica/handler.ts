@@ -6,14 +6,19 @@
 //             (nascimento/CPF/e-mail vão em dados_paciente e viram o cadastro quando o médico aprova)
 //   consulta  {token}  | confirmar {token} | cancelar {token}   → o paciente vê, confirma ou cancela a própria consulta
 //   preconsulta {token, respostas, aceite}                  → o paciente envia a pré-consulta (as respostas nunca são devolvidas pelo link)
+//   remarcar  {token, data, hora}                         → o paciente troca o horário sem cancelar (o Pix pago continua valendo para a nova data)
+// Pagamento (etapa 6): a consulta pode ter modalidade (presencial/teleconsulta), valor e situação do Pix. O link da
+// videochamada só é devolvido ao paciente depois do pagamento. O Pix em si é gerado pela função "pagamentos".
 // Segurança: o token do paciente é aleatório (só o hash fica no banco); respostas iguais para token inexistente;
 // limites por telefone e por profissional contra abuso; campo-isca "site"; nenhum dado de outros pacientes é devolvido.
 
 export type Cfg = { dias: Record<string, [string, string][]>; duracao_min: number; intervalo_min: number; antecedencia_horas: number;
-  janela_dias: number; modo: "aprovar" | "confirmar"; bloqueios: { de: string; ate: string }[]; nome_publico: string; mensagem: string; ativo: boolean };
+  janela_dias: number; modo: "aprovar" | "confirmar"; bloqueios: { de: string; ate: string }[]; nome_publico: string; mensagem: string; ativo: boolean;
+  teleconsulta: boolean; presencial: boolean; valor_presencial: number; valor_teleconsulta: number; pix_presencial: "nao" | "opcional" };
 export type Ocupado = { data: string; hora: string | null; duracao_min: number | null };
 export type Linha = { id: string; profissional_id: string; nome: string | null; data: string; hora: string | null; duracao_min: number | null;
-  status: string; token_hash: string | null; preconsulta_em?: string | null };
+  status: string; token_hash: string | null; preconsulta_em?: string | null;
+  modalidade?: string | null; valor?: number | string | null; pagamento_status?: string | null; pago_em?: string | null; link_video?: string | null; remarcacoes?: number | null };
 export type Deps = {
   env: { ALLOWED_ORIGIN?: string };
   agora: () => number;                                   // ms (UTC)
@@ -26,6 +31,7 @@ export type Deps = {
   inserir: (row: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; conflito: boolean }>;
   porHash: (hash: string) => Promise<Linha | null>;
   atualizar: (id: string, patch: Record<string, unknown>) => Promise<void>;
+  mover?: (id: string, patch: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; conflito: boolean }>;   // remarcar
 };
 
 const enc = new TextEncoder();
@@ -37,6 +43,17 @@ const cors = (d: Deps) => ({ "Access-Control-Allow-Origin": d.env.ALLOWED_ORIGIN
 const json = (d: Deps, status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { ...cors(d), "Content-Type": "application/json" } });
 
 const clamp = (v: unknown, lo: number, hi: number, pad: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : pad; };
+// valor em reais com 2 casas (0 = não cobra pelo sistema); aceita "150,00"
+export const reais = (v: unknown) => { let t = String(v ?? "").trim(); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+  const n = Number(t); return Number.isFinite(n) && n > 0 ? Math.min(10000, Math.round(n * 100) / 100) : 0; };
+// o que o paciente escolhe ao agendar: modalidade, preço e como o Pix entra
+export function modalidades(cfg: Cfg) {
+  const m: { tipo: "presencial" | "teleconsulta"; valor: number; pix: "obrigatorio" | "opcional" | "nao" }[] = [];
+  if (cfg.presencial) m.push({ tipo: "presencial", valor: cfg.valor_presencial, pix: cfg.valor_presencial && cfg.pix_presencial === "opcional" ? "opcional" : "nao" });
+  if (cfg.teleconsulta) m.push({ tipo: "teleconsulta", valor: cfg.valor_teleconsulta, pix: cfg.valor_teleconsulta ? "obrigatorio" : "nao" });
+  return m;
+}
+const PAGOS = ["pago", "pago_no_local"];
 const hhmm = (s: unknown) => { const m = /^(\d{1,2}):(\d{2})/.exec(String(s ?? "")); if (!m) return null; const h = +m[1], mi = +m[2]; return h < 24 && mi < 60 ? h * 60 + mi : null; };
 const fmt = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 const isoData = (s: unknown) => /^\d{4}-\d{2}-\d{2}$/.test(String(s)) && !isNaN(Date.parse(String(s) + "T12:00:00Z")) ? String(s) : null;
@@ -56,7 +73,9 @@ export function normalizarCfg(raw: unknown): Cfg {
   const bl = (Array.isArray(r.bloqueios) ? r.bloqueios : []).map((b: any) => { const de = isoData(b?.de), ate = isoData(b?.ate || b?.de); return de && ate && ate >= de ? { de, ate } : null; }).filter(Boolean) as Cfg["bloqueios"];
   return { dias, duracao_min: clamp(r.duracao_min, 10, 180, 30), intervalo_min: clamp(r.intervalo_min, 0, 60, 0), antecedencia_horas: clamp(r.antecedencia_horas, 0, 168, 12),
     janela_dias: clamp(r.janela_dias, 1, 90, 30), modo: r.modo === "confirmar" ? "confirmar" : "aprovar", bloqueios: bl.slice(0, 50),
-    nome_publico: String(r.nome_publico || "").slice(0, 80), mensagem: String(r.mensagem || "").slice(0, 300), ativo: r.ativo === true };
+    nome_publico: String(r.nome_publico || "").slice(0, 80), mensagem: String(r.mensagem || "").slice(0, 300), ativo: r.ativo === true,
+    teleconsulta: r.teleconsulta === true, presencial: r.presencial !== false || r.teleconsulta !== true,
+    valor_presencial: reais(r.valor_presencial), valor_teleconsulta: reais(r.valor_teleconsulta), pix_presencial: r.pix_presencial === "opcional" ? "opcional" : "nao" };
 }
 
 // horários livres de um dia (inclui a regra de antecedência mínima, bloqueios e choque com consultas existentes)
@@ -94,6 +113,15 @@ export function normalizarPreconsulta(raw: unknown): Record<string, unknown> | n
   return out;
 }
 
+// o que o paciente vê do pagamento: situação, valor e, só depois de pago (ou sem cobrança), o link da videochamada
+export function pagamentoParaPaciente(l: Linha) {
+  const tele = l.modalidade === "teleconsulta", st = l.pagamento_status || null, valor = l.valor == null ? null : Number(l.valor);
+  const liberado = tele && (PAGOS.includes(String(st)) || !valor) && ["marcada", "confirmada"].includes(l.status);
+  return { modalidade: tele ? "teleconsulta" : "presencial", valor, pagamento: st, pago_em: l.pago_em || null,
+    pode_pagar: ["aguardando", "opcional", "vencido"].includes(String(st)) && !!valor && ["marcada", "confirmada"].includes(l.status),
+    link_video: liberado && l.link_video && /^https:\/\/[^\s"'<>]+$/.test(l.link_video) ? l.link_video : null, video_pendente: liberado && !l.link_video };
+}
+
 export async function handle(req: Request, deps: Deps): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(deps) });
   if (req.method !== "POST") return json(deps, 405, { erro: "metodo_nao_permitido" });
@@ -110,7 +138,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const owner = reg.owner_id;
 
     if (acao === "info") return json(deps, 200, { ok: true, medico: cfg.nome_publico, mensagem: cfg.mensagem, duracao_min: cfg.duracao_min, modo: cfg.modo,
-      de: agora.data, ate: somaDias(agora.data, cfg.janela_dias) });
+      de: agora.data, ate: somaDias(agora.data, cfg.janela_dias), modalidades: modalidades(cfg) });
 
     if (acao === "horarios") {
       const de = isoData(b?.de) || agora.data, ate = isoData(b?.ate) || somaDias(de, 13);
@@ -139,17 +167,22 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     if (!horariosDoDia(cfg, data, oc, agora).includes(fmt(hora))) return json(deps, 409, { erro: "horario_indisponivel" });
     if ((await deps.contarPendentes(owner)) >= 40) return json(deps, 429, { erro: "muitos_pedidos" });
     if ((await deps.contarAtivosTelefone(owner, tel.slice(-8), agora.data)) >= 2) return json(deps, 429, { erro: "limite_por_telefone" });
+    const mods = modalidades(cfg); const mod = mods.find((m) => m.tipo === (b?.modalidade || "presencial")) || (b?.modalidade ? null : mods[0]);
+    if (!mod) return json(deps, 400, { erro: "modalidade_invalida" });
+    if (mod.tipo === "teleconsulta" && !email) return json(deps, 400, { erro: "email_necessario" });   // o link da videochamada e o lembrete vão por e-mail
     const token = b64url(deps.aleatorio(24));
     const status = cfg.modo === "confirmar" ? "marcada" : "solicitada";
-    const r = await deps.inserir({ profissional_id: owner, nome, telefone: tel, data, hora: fmt(hora), duracao_min: cfg.duracao_min, tipo: "Consulta (agendamento online)",
+    const r = await deps.inserir({ profissional_id: owner, nome, telefone: tel, data, hora: fmt(hora), duracao_min: cfg.duracao_min,
+      tipo: mod.tipo === "teleconsulta" ? "Teleconsulta (agendamento online)" : "Consulta (agendamento online)",
+      modalidade: mod.tipo, valor: mod.valor || null, link_video: mod.tipo === "teleconsulta" ? "https://meet.jit.si/PEP-" + b64url(deps.aleatorio(12)).replace(/[-_]/g, "x") : null, pagamento_status: mod.pix === "obrigatorio" ? "aguardando" : mod.pix === "opcional" ? "opcional" : null,
       status, origem: "publico", observacao: motivo || null, token_hash: await sha256(token),
       dados_paciente: { nascimento: nasc, ...(cpf ? { cpf } : {}), ...(email ? { email } : {}) } });
     if (!r.ok) return json(deps, r.conflito ? 409 : 500, { erro: r.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
-    return json(deps, 200, { ok: true, status, token, data, hora: fmt(hora), medico: cfg.nome_publico });
+    return json(deps, 200, { ok: true, status, token, data, hora: fmt(hora), medico: cfg.nome_publico, modalidade: mod.tipo, valor: mod.valor || null, pix: mod.pix });
   }
 
   // ---------- ações com token (paciente) ----------
-  if (acao === "consulta" || acao === "confirmar" || acao === "cancelar" || acao === "preconsulta") {
+  if (acao === "consulta" || acao === "confirmar" || acao === "cancelar" || acao === "preconsulta" || acao === "remarcar") {
     const token = String(b?.token || "");
     if (!/^[A-Za-z0-9_-]{20,80}$/.test(token)) return json(deps, 404, { erro: "link_invalido" });
     const l = await deps.porHash(await sha256(token));
@@ -157,7 +190,25 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const passada = absMin(l.data, hhmm(l.hora) ?? 0) + (l.duracao_min || 30) < absMin(agora.data, agora.min);
     const ativa = ["solicitada", "marcada", "confirmada"].includes(l.status);
     if (acao === "confirmar" && ativa && !passada && l.status === "marcada") { await deps.atualizar(l.id, { status: "confirmada", confirmado_em: new Date(deps.agora()).toISOString() }); l.status = "confirmada"; }
-    if (acao === "cancelar" && ativa && !passada) { await deps.atualizar(l.id, { status: "cancelada" }); l.status = "cancelada"; }
+    if (acao === "cancelar" && ativa && !passada) { await deps.atualizar(l.id, { status: "cancelada" }); l.status = "cancelada";
+      // o banco também faz isso (gatilho); aqui é só para a resposta já mostrar
+      if (l.pagamento_status === "pago") l.pagamento_status = "devolver"; else if (["aguardando", "opcional", "vencido"].includes(String(l.pagamento_status))) l.pagamento_status = null; }
+    if (acao === "remarcar") {
+      if (!ativa || passada) return json(deps, 409, { erro: "consulta_encerrada" });
+      if ((l.remarcacoes || 0) >= 3) return json(deps, 429, { erro: "limite_remarcacoes" });
+      const c0 = await deps.configPorOwner(l.profissional_id); const cfg0 = c0 ? normalizarCfg(c0.config) : null;
+      if (!cfg0 || !cfg0.ativo || !deps.mover) return json(deps, 409, { erro: "remarcar_indisponivel" });
+      const nd = isoData(b?.data), nh = hhmm(b?.hora);
+      if (!nd || nh == null) return json(deps, 400, { erro: "horario_invalido" });
+      if (nd === l.data && fmt(nh) === String(l.hora || "").slice(0, 5)) return json(deps, 400, { erro: "mesmo_horario" });
+      const oc = await deps.ocupados(l.profissional_id, nd, nd);
+      if (!horariosDoDia(cfg0, nd, oc, agora).includes(fmt(nh))) return json(deps, 409, { erro: "horario_indisponivel" });
+      const patch: Record<string, unknown> = { data: nd, hora: fmt(nh), duracao_min: l.duracao_min || cfg0.duracao_min, remarcacoes: (l.remarcacoes || 0) + 1,
+        lembrado_em: null, lembrete_email_em: null, confirmado_em: null, ...(l.status === "confirmada" ? { status: "marcada" } : {}) };
+      const mv = await deps.mover(l.id, patch);
+      if (!mv.ok) return json(deps, mv.conflito ? 409 : 500, { erro: mv.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
+      Object.assign(l, patch);
+    }
     if (acao === "preconsulta") {
       if (!ativa || passada) return json(deps, 409, { erro: "consulta_encerrada" });
       if (b?.aceite !== true) return json(deps, 400, { erro: "aceite_necessario" });
@@ -169,7 +220,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const c = await deps.configPorOwner(l.profissional_id); const cfg = c ? normalizarCfg(c.config) : null;
     return json(deps, 200, { ok: true, nome: primeiroNome(l.nome), data: l.data, hora: l.hora ? String(l.hora).slice(0, 5) : null, status: l.status,
       medico: cfg?.nome_publico || "", duracao_min: l.duracao_min || 30, passada, slug: c?.slug || null, agendamento_ativo: !!cfg?.ativo,
-      preconsulta: !!l.preconsulta_em, preconsulta_em: l.preconsulta_em || null });
+      preconsulta: !!l.preconsulta_em, preconsulta_em: l.preconsulta_em || null, ...pagamentoParaPaciente(l), remarcacoes: l.remarcacoes || 0 });
   }
   return json(deps, 400, { erro: "acao_invalida" });
 }

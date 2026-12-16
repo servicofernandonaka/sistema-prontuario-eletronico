@@ -55,4 +55,39 @@ r = await chamar({ ...base, nascimento: "1985-07-20", email: "joana@" }); ok(r.s
 r = await chamar({ ...base, nascimento: "1985-07-20", cpf: "529.982.247-25", email: " Joana@Exemplo.com " });
 ok(r.s === 200 && inseridos.at(-1).dados_paciente.nascimento === "1985-07-20" && inseridos.at(-1).dados_paciente.cpf === "52998224725" && inseridos.at(-1).dados_paciente.email === "joana@exemplo.com", "guarda nascimento, CPF (só números) e e-mail para o cadastro");
 r = await chamar({ ...base, hora: "09:30", nascimento: "1985-07-20" }); ok(r.s === 200 && !("cpf" in inseridos.at(-1).dados_paciente), "CPF e e-mail são opcionais");
+// ---------- etapa 6: teleconsulta, preço, Pix e remarcar ----------
+const { reais, modalidades, pagamentoParaPaciente } = await import(pathToFileURL(out).href);
+ok(reais("150,00") === 150 && reais("1.250,50") === 1250.5 && reais("99.9") === 99.9 && reais("-5") === 0 && reais("abc") === 0 && reais(999999) === 10000, "lê valores em reais");
+const cfgTele = { ativo: true, nome_publico: "Dr. Teste", antecedencia_horas: 0, janela_dias: 30, teleconsulta: true, valor_presencial: "200", valor_teleconsulta: "150,00", pix_presencial: "opcional",
+  dias: { 1: [["08:00", "12:00"]], 2: [["08:00", "12:00"]], 3: [["08:00", "12:00"]], 4: [["08:00", "12:00"]], 5: [["08:00", "12:00"]] } };
+deps.configPorSlug = async () => ({ owner_id: "dr", config: cfgTele });
+r = await chamar({ acao: "info", slug: "slugteste01" });
+ok(r.j.modalidades.length === 2 && r.j.modalidades[1].tipo === "teleconsulta" && r.j.modalidades[1].valor === 150 && r.j.modalidades[1].pix === "obrigatorio" && r.j.modalidades[0].pix === "opcional", "info mostra presencial e teleconsulta com preço");
+r = await chamar({ ...base, hora: "10:00", nascimento: "1985-07-20", modalidade: "teleconsulta" });
+ok(r.s === 400 && r.j.erro === "email_necessario", "teleconsulta pede e-mail");
+r = await chamar({ ...base, hora: "10:00", nascimento: "1985-07-20", modalidade: "teleconsulta", email: "j@exemplo.com" });
+ok(r.s === 200 && inseridos.at(-1).modalidade === "teleconsulta" && inseridos.at(-1).valor === 150 && inseridos.at(-1).pagamento_status === "aguardando" && /Teleconsulta/.test(inseridos.at(-1).tipo), "teleconsulta nasce aguardando o Pix");
+r = await chamar({ ...base, hora: "10:30", nascimento: "1985-07-20" });
+ok(r.s === 200 && inseridos.at(-1).modalidade === "presencial" && inseridos.at(-1).pagamento_status === "opcional" && inseridos.at(-1).valor === 200, "presencial com Pix opcional");
+r = await chamar({ ...base, hora: "11:00", nascimento: "1985-07-20", modalidade: "domiciliar" }); ok(r.s === 400 && r.j.erro === "modalidade_invalida", "modalidade desconhecida é recusada");
+deps.configPorSlug = async () => ({ owner_id: "dr", config: { ...cfgTele, teleconsulta: false } });
+r = await chamar({ ...base, hora: "11:00", nascimento: "1985-07-20", modalidade: "teleconsulta", email: "j@exemplo.com" }); ok(r.s === 400, "sem teleconsulta ligada não aceita teleconsulta");
+// link do vídeo só depois de pago
+const tl = { status: "marcada", modalidade: "teleconsulta", valor: 150, pagamento_status: "aguardando", link_video: "https://meet.jit.si/PEP-abc" };
+ok(pagamentoParaPaciente(tl).link_video === null && pagamentoParaPaciente(tl).pode_pagar === true, "sem pagamento não mostra o link do vídeo");
+ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago" }).link_video === "https://meet.jit.si/PEP-abc", "pago mostra o link do vídeo");
+ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago", status: "cancelada" }).link_video === null, "cancelada não mostra o link");
+ok(pagamentoParaPaciente({ ...tl, status: "solicitada" }).pode_pagar === false, "só paga depois de aprovada");
+ok(pagamentoParaPaciente({ ...tl, pagamento_status: "pago", link_video: "javascript:alert(1)" }).link_video === null, "link estranho não passa");
+// remarcar
+const TOK2 = "tokenParaRemarcarConsulta_77";
+linhas.c = { id: "c", profissional_id: "dr", nome: "Ana", data: "2026-11-30", hora: "09:00", duracao_min: 30, status: "confirmada", token_hash: sha(TOK2), modalidade: "teleconsulta", valor: 150, pagamento_status: "pago", remarcacoes: 0 };
+deps.configPorOwner = async () => ({ slug: "slugteste01", config: cfgTele });
+deps.mover = async (id, patch) => { Object.assign(linhas[id], patch); return { ok: true }; };
+r = await chamar({ acao: "remarcar", token: TOK2, data: "2026-11-29", hora: "09:00" }); ok(r.s === 409 && r.j.erro === "horario_indisponivel", "não remarca para domingo sem horário");
+r = await chamar({ acao: "remarcar", token: TOK2, data: "2026-12-01", hora: "10:00" });
+ok(r.s === 200 && linhas.c.data === "2026-12-01" && linhas.c.hora === "10:00" && linhas.c.status === "marcada" && linhas.c.pagamento_status === "pago" && r.j.remarcacoes === 1, "remarca e mantém o pagamento");
+linhas.c.remarcacoes = 3; r = await chamar({ acao: "remarcar", token: TOK2, data: "2026-12-02", hora: "10:00" }); ok(r.s === 429, "limite de remarcações");
+linhas.c.remarcacoes = 1; await chamar({ acao: "cancelar", token: TOK2 }); ok(linhas.c.status === "cancelada", "cancela");
+r = await chamar({ acao: "consulta", token: TOK2 }); ok(r.j.pagamento === "devolver" && r.j.link_video === null, "cancelada e paga fica a devolver");
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);
