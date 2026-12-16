@@ -1219,6 +1219,15 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
   <div class="mb"><div class="muted" style="margin-bottom:10px" id="dup-txt"></div><div id="dup-lista" class="ag-resultados" style="max-height:300px"></div></div>
   <div class="mf"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="dup-novo">Não é nenhum destes: cadastrar novo</button></div>
 </div></div>
+<div class="overlay" id="m-sncr"><div class="modal" style="max-width:520px">
+  <div class="mh"><span>Numeração SNCR da Receita de Controle Especial</span><button class="x" data-close>✕</button></div>
+  <div class="mb">
+    <div class="muted" style="margin-bottom:10px;line-height:1.5">Pegue a numeração no SNCR da Anvisa, com o seu login gov.br, e digite aqui. Ela sai impressa nas duas vias. Se ainda não tiver o número, pode seguir sem ele.</div>
+    <a class="btn ghost" id="sncr-link" href="https://sncr.anvisa.gov.br/" target="_blank" rel="noopener noreferrer" style="display:inline-block;margin-bottom:12px">Abrir o SNCR (entrar com gov.br) ↗</a>
+    <div id="sncr-campos"></div>
+  </div>
+  <div class="mf"><button class="btn ghost" data-close>Cancelar</button><button class="btn ghost" id="sncr-sem">Seguir sem número</button><button class="btn primary" id="sncr-ok">Usar esta numeração</button></div>
+</div></div>
 <div class="overlay" id="m-preconsulta"><div class="modal" style="max-width:560px">
   <div class="mh"><span id="pcm-tit">Pré-consulta</span><button class="x" data-close>✕</button></div>
   <div class="mb" id="pcm-corpo"></div>
@@ -4591,6 +4600,7 @@ function umaGuiaHTML(d){
 function auditarDoc(d){ const l=Array.isArray(d)?d.filter(Boolean):[d]; if(l[0]) registrarAcesso('documento',pacienteSel&&pacienteSel.id,String(l[0].titulo||'').slice(0,80)+(l.length>1?' (+'+(l.length-1)+')':'')); }
 async function imprimirDoc(d){
   if(!d) return;
+  if(!(d=await pedirSNCR(d))) return;
   const docs=Array.isArray(d)?d.filter(Boolean):[d];
   if(!docs.length) return;
   auditarDoc(docs);
@@ -4921,6 +4931,7 @@ function baixarBytesPDF(r){
 }
 async function baixarPDF(d){
   if(!d) return;
+  if(!(d=await pedirSNCR(d))) return;
   auditarDoc(d);
   const r=await gerarArquivoPDF(d,'Baixar'); if(!r) return;
   baixarBytesPDF(r);
@@ -4944,6 +4955,7 @@ function textoEnvio(d){
 }
 async function abrirEnviar(entrada){
   if(!entrada||!pacienteSel) return;
+  if(!(entrada=await pedirSNCR(entrada))) return;
   const docs=Array.isArray(entrada)?entrada.filter(Boolean):[entrada]; if(!docs.length) return;
   const ok=$('sd-ok'); ok.checked=false;
   ['sd-share','sd-wa-btn','sd-mail-btn','sd-auto-btn'].forEach(i=>$(i).disabled=true);
@@ -5169,6 +5181,46 @@ function itensReceita(meds,extenso){
   return {itens,grupos};
 }
 // Separa a prescrição pelos tipos de receita. Devolve uma lista de folhas (controle e retenção saem em 2 vias).
+// ---------- numeração SNCR (Anvisa) na Receita de Controle Especial ----------
+// Versão simples: o médico pega o número no SNCR com o gov.br dele e digita aqui; o número sai nas duas vias.
+// Fica guardado só na memória desta sessão (reimprimir a mesma receita não pergunta de novo).
+const SNCR_URL='https://sncr.anvisa.gov.br/';
+const sncrMemo=new Map();
+let sncrResolver=null;
+function aplicarSNCR(d,num){
+  if(!d||!d.rce||d.rce.aplicado) return;
+  d.rce.aplicado=true; d.rce.numero=num||'';
+  if(num&&Array.isArray(d.quadros)) d.quadros.unshift({t:'Numeração SNCR (Anvisa)',c:[['Número',num,3]]});
+}
+async function pedirSNCR(entrada){
+  const docs=(Array.isArray(entrada)?entrada:[entrada]).filter(Boolean);
+  const pend=docs.filter(d=>d.rce&&!d.rce.aplicado);
+  if(!pend.length) return entrada;
+  const grupos=[]; pend.forEach(d=>{ if(!grupos.some(g=>g.grupo===d.rce.grupo)) grupos.push(d.rce); });
+  // já digitado nesta sessão para a mesma receita: usa sem perguntar
+  if(grupos.every(g=>sncrMemo.has(g.chave))){ pend.forEach(d=>aplicarSNCR(d,sncrMemo.get(d.rce.chave))); return entrada; }
+  const box=$('sncr-campos'); box.innerHTML='';
+  grupos.forEach((g,i)=>{
+    const l=el('label'); l.textContent=(grupos.length>1?'Receita '+(i+1)+' — ':'')+g.meds;
+    l.style.cssText='display:block;font-size:13px;margin:8px 0 4px';
+    const inp=el('input'); inp.type='text'; inp.maxLength=40; inp.autocomplete='off'; inp.placeholder='Ex.: 0000.0-00.0000000';
+    inp.dataset.chave=g.chave; inp.value=sncrMemo.get(g.chave)||''; inp.style.width='100%';
+    box.appendChild(l); box.appendChild(inp);
+  });
+  openM('m-sncr');
+  const primeiro=box.querySelector('input'); if(primeiro) setTimeout(()=>primeiro.focus(),50);
+  const resp=await new Promise(r=>{ sncrResolver=r; });
+  closeM('m-sncr');
+  if(resp===null) return null;
+  const nums={}; box.querySelectorAll('input').forEach(i=>{ const v=resp==='sem'?'':i.value.trim().replace(/\s+/g,' '); nums[i.dataset.chave]=v; sncrMemo.set(i.dataset.chave,v); });
+  pend.forEach(d=>aplicarSNCR(d,nums[d.rce.chave]));
+  return entrada;
+}
+function responderSNCR(v){ if(sncrResolver){ const r=sncrResolver; sncrResolver=null; r(v); } }
+$('sncr-ok').addEventListener('click',()=>responderSNCR('ok'));
+$('sncr-sem').addEventListener('click',()=>responderSNCR('sem'));
+$('sncr-campos').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); responderSNCR('ok'); } });
+document.querySelectorAll('#m-sncr [data-close]').forEach(b=>b.addEventListener('click',()=>responderSNCR(null)));
 // preferência deste aparelho: cada controlado em sua própria Receita de Controle Especial
 const prefSeparar=()=>{ try{ return localStorage.getItem('pep_rce_separada')==='1'; }catch(e){ return false; } };
 function docReceita(meds,quando,unidadeId,opc){
@@ -5179,14 +5231,16 @@ function docReceita(meds,quando,unidadeId,opc){
   if(fora.length) toast('Não saem nesta receita: '+fora.join('; '),true);
   const docs=[];
   if(por.comum){ const {itens,grupos}=itensReceita(por.comum,false); docs.push(montarDoc('Receituário', itens, [], quando, unidadeId, {grupos, verificavel:true})); }
+  let grupoRCE=0;
   for(const lote of (por.controle?(separar?por.controle.map(m=>[m]):[por.controle]):[])){
-    const {itens,grupos}=itensReceita(lote,true);
+    const {itens,grupos}=itensReceita(lote,true); grupoRCE++;
     // Portaria 344/98, art. 85, com a redação da RDC 1.000/2025: emitente com conselho/UF, endereço do local de atendimento
     // (telefone opcional) e CNES no serviço público; paciente por nome completo e CPF (sem CPF: "não possui");
     // 2 vias — a 1ª fica na farmácia ou drogaria, a 2ª com o paciente. Comprador e dispensação: a farmácia preenche ou carimba.
     for(const via of ['1ª via — retenção da farmácia ou drogaria','2ª via — paciente']){
       const d=montarDoc('Receita de Controle Especial — '+via.split(' — ')[0], itens, [], quando, unidadeId, {grupos, controle:true, verificavel:true});
       if(!d) return null; d.subtitulo=via;
+      d.rce={grupo:grupoRCE, meds:lote.map(m=>m.medicamento).join(', '), chave:[quando,(pacienteSel&&pacienteSel.id)||'',lote.map(m=>m.medicamento).join('|')].join('#')};
       const pr=d.prof, un=d.un||{}, p=pacienteSel||{};
       d.quadros=[
         {t:'Identificação do emitente',c:[['Nome',pr.nome,2],['CRM / UF',[pr.crm,pr.uf_crm].filter(Boolean).join(' / '),1],
@@ -5304,7 +5358,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-16.1 · etapa 5: login em duas etapas, Receita Saúde, IVCF-20, medidas de casa';
+const VERSAO='2026-12-16.2 · numeração SNCR na Receita de Controle Especial';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
@@ -5966,7 +6020,7 @@ function renderRxTable(){
   tb.querySelectorAll('.rm').forEach(b=>b.onclick=()=>{ prescItens.splice(+b.dataset.i,1); renderRxTable(); });
   renderRevisao();
   const cls=new Set(prescItens.map(classeMed)), nota=[];
-  if(cls.has('controle')) nota.push('Receita de Controle Especial (modelo da RDC 1.000/2025): 2 vias (1ª fica na farmácia, 2ª com o paciente); o paciente é identificado pelo CPF — sem CPF, escreva "não possui". Quantidade para até 60 dias de tratamento (anticonvulsivantes e antiparkinsonianos: até 6 meses).');
+  if(cls.has('controle')) nota.push('Receita de Controle Especial (modelo da RDC 1.000/2025): 2 vias (1ª fica na farmácia, 2ª com o paciente); o paciente é identificado pelo CPF — sem CPF, escreva "não possui". Quantidade para até 60 dias de tratamento (anticonvulsivantes e antiparkinsonianos: até 6 meses). Ao imprimir, o sistema pede a numeração do SNCR (Anvisa), que você pega com o gov.br.');
   if(cls.has('controle')&&pacienteSel&&!pacienteSel.cpf) nota.push('⚠ Este paciente está sem CPF no cadastro: o campo sairá em branco.');
   if(cls.has('antimicrobiano')) nota.push('Antimicrobiano: 2 vias, a farmácia retém a 2ª; validade de 10 dias.');
   if(cls.has('glp1')) nota.push('Agonista de GLP-1: 2 vias com retenção; validade de 90 dias; idade e sexo do paciente na receita.');
