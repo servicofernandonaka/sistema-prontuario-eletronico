@@ -16,6 +16,10 @@
 //   informe  {sessao, ano}                          → informe de pagamentos do ano (recibos), um por profissional
 //   receita  {sessao, profissional_id, medicamentos, observacao?} → pede renovação de receita
 //   espera_entrar {sessao, profissional_id?, preferencia?} | espera_sair {sessao, id} → lista de espera
+//   medidas  {sessao}                               → medidas de casa dos últimos 120 dias (pressão, glicemia, peso)
+//   medida   {sessao, tipo, ...valores, medido_em?, observacao?} → registra uma medida; devolve orientação se estiver fora do normal
+//   conciliacao {sessao}                            → remédios de uso contínuo prescritos no último ano + próxima consulta
+//   conciliacao_enviar {sessao, itens, outros?, observacao?, agenda_id?} → paciente conta como está tomando
 // Toda ação do paciente fica registrada em pep_portal_log (data, ação, resumo) para o médico ver na ficha.
 import { normalizarCfg, horariosDoDia, agoraSP, sha256, normalizarPreconsulta } from "../agenda-publica/handler.ts";
 
@@ -28,6 +32,9 @@ export type Recibo = { id: string; profissional_id: string; numero: number; data
   paciente_nome: string; paciente_cpf: string | null; pagador_nome: string | null; pagador_cpf: string | null; prof_nome: string; prof_cpf: string; prof_crm: string | null; prof_uf_crm: string | null; cancelado: boolean };
 export type PacienteBusca = { id: string; nome: string | null; cpf: string | null; email: string | null; owner: string | null };
 export type Codigo = { id: string; expira_em: string; usado_em: string | null; tentativas: number; codigo_hash: string };
+export type Medida = { id: string; tipo: string; sistolica: number | null; diastolica: number | null; fc: number | null; glicemia: number | null;
+  momento: string | null; peso_kg: number | string | null; medido_em: string; observacao: string | null; alerta: string | null; criado_em: string };
+export type ItemPrescrito = { medicamento: string | null; concentracao: string | null; dose: string | null; frequencia: string | null; data: string | null };
 export type Deps = {
   env: { ALLOWED_ORIGIN?: string };
   agora: () => number;
@@ -66,6 +73,13 @@ export type Deps = {
   ultimoCodigo: (paciente: string) => Promise<Codigo | null>;
   atualizarCodigo: (id: string, patch: Record<string, unknown>) => Promise<void>;
   enviarEmail: (para: string, assunto: string, texto: string) => Promise<"ok" | "nao_configurado" | "falhou">;
+  // telemonitoramento e conferência de remédios
+  medidasDoPaciente: (paciente: string, desde: string) => Promise<Medida[]>;   // por medido_em, mais recentes primeiro
+  contarMedidas: (paciente: string, desdeCriado: string) => Promise<number>;
+  inserirMedida: (row: Record<string, unknown>) => Promise<void>;
+  remediosContinuos: (paciente: string, desde: string) => Promise<ItemPrescrito[]>;
+  conciliacoesDoPaciente: (paciente: string) => Promise<{ id: string; criado_em: string; agenda_id: string | null }[]>;
+  inserirConciliacao: (row: Record<string, unknown>) => Promise<void>;
 };
 
 const ATIVAS = ["solicitada", "marcada", "confirmada"];
@@ -120,6 +134,60 @@ async function extrasInicio(d: Deps, pac: string, nomes: Record<string, string>)
     .map((x) => ({ id: x.id, criado_em: x.criado_em, preferencia: x.preferencia, medico: nomeDe(x.profissional_id) || "qualquer profissional" }));
   return { recibos_anos: anos, pedidos_receita: pedidos, espera, profissionais: profs };
 }
+
+// ---------- telemonitoramento: confere a medida e diz ao paciente o que fazer ----------
+const MOMENTOS = ["jejum", "antes_refeicao", "apos_refeicao", "ao_deitar", "outro"];
+const inteiro = (v: unknown, min: number, max: number) => { if (v === null || v === undefined || v === "") return null; const n = Number(String(v).replace(",", "."));
+  return Number.isFinite(n) && Math.round(n) === n && n >= min && n <= max ? n : NaN; };
+export type Avaliacao = { erro?: string; row?: Record<string, unknown>; alerta: string | null; nivel: "ok" | "atencao" | "urgente"; mensagem: string };
+// "alerta" vai para a equipe (fica em Pedidos até alguém marcar visto); "mensagem" aparece para o paciente na hora.
+export function avaliarMedida(b: any, pesoAnterior?: { peso_kg: number; medido_em: string } | null): Avaliacao {
+  const tipo = String(b?.tipo || ""), vazio: Avaliacao = { alerta: null, nivel: "ok", mensagem: "" };
+  if (tipo === "pa") {
+    const si = inteiro(b?.sistolica, 60, 260), di = inteiro(b?.diastolica, 30, 160), fc = inteiro(b?.fc, 30, 220);
+    if (si === null || di === null || Number.isNaN(si) || Number.isNaN(di) || di >= si) return { ...vazio, erro: "pa_invalida" };
+    if (Number.isNaN(fc)) return { ...vazio, erro: "fc_invalida" };
+    const row = { tipo, sistolica: si, diastolica: di, fc };
+    if (si >= 180 || di >= 110) return { row, nivel: "urgente", alerta: "Pressão muito alta (180/110 ou mais)",
+      mensagem: "Sua pressão está muito alta. Fique sentado(a) em repouso e meça de novo em 5 minutos. Se continuar alta, ou se tiver dor no peito, falta de ar, fraqueza ou formigamento de um lado do corpo, dificuldade para falar, dor de cabeça muito forte ou visão embaçada, procure um pronto-socorro agora ou ligue 192 (SAMU). A equipe também vai ver esta medida." };
+    if (si < 90) return { row, nivel: "atencao", alerta: "Pressão baixa (máxima abaixo de 90)",
+      mensagem: "Sua pressão está baixa. Se sentir tontura, fraqueza ou desmaio, deite-se, levante as pernas e procure atendimento. A equipe vai ver esta medida." };
+    if (si >= 140 || di >= 90) return { row, alerta: null, nivel: "atencao", mensagem: "Está acima de 14 por 9. Continue tomando seus remédios e medindo; a equipe acompanha pelo seu registro." };
+    return { row, ...vazio, mensagem: "Medida registrada." };
+  }
+  if (tipo === "glicemia") {
+    const g = inteiro(b?.glicemia, 20, 600);
+    if (g === null || Number.isNaN(g)) return { ...vazio, erro: "glicemia_invalida" };
+    const momento = MOMENTOS.includes(String(b?.momento)) ? String(b.momento) : "outro";
+    const row = { tipo, glicemia: g, momento };
+    if (g < 70) return { row, nivel: "urgente", alerta: "Glicemia baixa (menos de 70)",
+      mensagem: "Sua glicemia está baixa. Coma ou beba agora algo com açúcar (meio copo de suco ou refrigerante comum, ou 1 colher de sopa de açúcar na água) e meça de novo em 15 minutos. Se a pessoa ficar confusa, muito sonolenta ou desmaiar, ligue 192 (SAMU) e não dê nada pela boca." };
+    if (g > 300) return { row, nivel: "urgente", alerta: "Glicemia muito alta (mais de 300)",
+      mensagem: "Sua glicemia está muito alta. Beba água, não deixe de tomar seus remédios e meça de novo em 1 a 2 horas. Se tiver vômitos, muita sede com fraqueza, sonolência ou falta de ar, procure um pronto-socorro. A equipe vai ver esta medida." };
+    if (g > 180 || (momento === "jejum" && g >= 130)) return { row, alerta: null, nivel: "atencao", mensagem: "Está acima do esperado. Continue medindo; a equipe acompanha pelo seu registro." };
+    return { row, ...vazio, mensagem: "Medida registrada." };
+  }
+  if (tipo === "peso") {
+    const n = Number(String(b?.peso_kg ?? "").replace(",", "."));
+    if (!Number.isFinite(n) || n < 20 || n > 300) return { ...vazio, erro: "peso_invalido" };
+    const peso = Math.round(n * 10) / 10, row = { tipo, peso_kg: peso };
+    if (pesoAnterior && peso - pesoAnterior.peso_kg >= 2) return { row, nivel: "atencao", alerta: "Ganho de " + String(Math.round((peso - pesoAnterior.peso_kg) * 10) / 10).replace(".", ",") + " kg em até 7 dias",
+      mensagem: "Você ganhou 2 kg ou mais em poucos dias. Se tiver inchaço nas pernas ou falta de ar, procure atendimento. A equipe vai ver esta medida." };
+    return { row, ...vazio, mensagem: "Peso registrado." };
+  }
+  return { ...vazio, erro: "tipo_invalido" };
+}
+// remédios de uso contínuo: um por nome + concentração, o mais recente
+const chaveRemedio = (x: ItemPrescrito) => (String(x.medicamento || "") + "|" + String(x.concentracao || "")).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+export function listaRemedios(itens: ItemPrescrito[]) {
+  const m = new Map<string, ItemPrescrito>();
+  [...itens].filter((x) => String(x.medicamento || "").trim()).sort((a, z) => String(z.data || "").localeCompare(String(a.data || "")))
+    .forEach((x) => { const k = chaveRemedio(x); if (!m.has(k)) m.set(k, x); });
+  return [...m.values()].map((x) => ({ nome: [x.medicamento, x.concentracao].filter(Boolean).join(" ").replace(/\s+/g, " ").trim().slice(0, 120),
+    como: [x.dose, x.frequencia].filter(Boolean).join(", ").replace(/\s+/g, " ").trim().slice(0, 160) })).sort((a, z) => a.nome.localeCompare(z.nome, "pt-BR")).slice(0, 40);
+}
+const STATUS_CONC = ["igual", "diferente", "parou", "nao_tem"];
+const limpo = (v: unknown, n: number) => String(v ?? "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
 export async function handle(req: Request, d: Deps): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(d) });
@@ -330,6 +398,51 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     const pref = String(b?.preferencia || "").replace(/\s+/g, " ").trim().slice(0, 120);
     await d.inserirEspera({ paciente_id: p.id, telefone: p.telefone, profissional_id: pid || null, preferencia: pref || null, origem: "portal", status: "aguardando", criado_em: agoraISO });
     await log("entrou na lista de espera", pref || null);
+    return json(d, 200, { ok: true });
+  }
+
+  if (acao === "medidas") {
+    const l = await d.medidasDoPaciente(p.id, new Date(agoraMs - 120 * DIA).toISOString());
+    return json(d, 200, { ok: true, medidas: l.slice(0, 400).map((m) => ({ id: m.id, tipo: m.tipo, sistolica: m.sistolica, diastolica: m.diastolica, fc: m.fc, glicemia: m.glicemia,
+      momento: m.momento, peso_kg: m.peso_kg == null ? null : Number(m.peso_kg), medido_em: m.medido_em, observacao: m.observacao, alerta: !!m.alerta })) });
+  }
+
+  if (acao === "medida") {
+    if ((await d.contarMedidas(p.id, new Date(agoraMs - DIA).toISOString())) >= 20) return json(d, 429, { erro: "muitas_medidas" });
+    let quando = agoraMs;
+    if (b?.medido_em) { const t = Date.parse(String(b.medido_em)); if (!Number.isFinite(t) || t > agoraMs + 10 * 60_000 || t < agoraMs - 7 * DIA) return json(d, 400, { erro: "data_invalida" }); quando = Math.min(t, agoraMs); }
+    let anterior: { peso_kg: number; medido_em: string } | null = null;
+    if (b?.tipo === "peso") { const ps = (await d.medidasDoPaciente(p.id, new Date(quando - 7 * DIA).toISOString())).filter((m) => m.tipo === "peso" && m.peso_kg != null && Date.parse(m.medido_em) < quando);
+      if (ps.length) anterior = { peso_kg: Math.min(...ps.map((m) => Number(m.peso_kg))), medido_em: ps[0].medido_em }; }
+    const av = avaliarMedida(b, anterior);
+    if (av.erro || !av.row) return json(d, 400, { erro: av.erro || "medida_invalida" });
+    const obs = limpo(b?.observacao, 200);
+    await d.inserirMedida({ paciente_id: p.id, ...av.row, medido_em: new Date(quando).toISOString(), observacao: obs || null, alerta: av.alerta, criado_em: agoraISO });
+    const nome = av.row.tipo === "pa" ? "pressão" : av.row.tipo === "glicemia" ? "glicemia" : "peso";
+    await log("registrou " + nome + " em casa", av.alerta);
+    return json(d, 200, { ok: true, nivel: av.nivel, mensagem: av.mensagem, alerta: !!av.alerta });
+  }
+
+  if (acao === "conciliacao" || acao === "conciliacao_enviar") {
+    const remedios = listaRemedios(await d.remediosContinuos(p.id, new Date(agoraMs - 365 * DIA).toISOString().slice(0, 10)));
+    const cs = (await minhas()).filter((x) => !passou(x) && ATIVAS.includes(x.status)).sort((a, z) => (a.data + (a.hora || "")).localeCompare(z.data + (z.hora || "")));
+    const ant = await d.conciliacoesDoPaciente(p.id);
+    if (acao === "conciliacao") {
+      await nomear(cs.slice(0, 1).map((x) => x.profissional_id));
+      const prox = cs[0] ? vistaConsulta(cs[0]) : null;
+      return json(d, 200, { ok: true, remedios, proxima: prox, ultima: ant[0]?.criado_em || null, ja_enviou_para_proxima: !!(prox && ant.some((c) => c.agenda_id === prox.id)) });
+    }
+    if (ant.filter((c) => Date.parse(c.criado_em) > agoraMs - DIA).length >= 3) return json(d, 429, { erro: "muitos_envios" });
+    const nomesOk = new Set(remedios.map((r) => r.nome));
+    const itens = (Array.isArray(b?.itens) ? b.itens : []).slice(0, 40).map((i: any) => ({ nome: limpo(i?.nome, 120), status: String(i?.status || ""), obs: limpo(i?.obs, 150) }))
+      .filter((i: any) => nomesOk.has(i.nome) && STATUS_CONC.includes(i.status));
+    const vistos = new Set<string>(); const unicos = itens.filter((i: any) => !vistos.has(i.nome) && vistos.add(i.nome));
+    const outros = limpo(b?.outros, 500), obs = limpo(b?.observacao, 300);
+    if (!unicos.length && !outros) return json(d, 400, { erro: "nada_respondido" });
+    const ag = cs.find((x) => x.id === String(b?.agenda_id || "")) || null;
+    await d.inserirConciliacao({ paciente_id: p.id, agenda_id: ag ? ag.id : null, itens: unicos, outros: outros || null, observacao: obs || null, criado_em: agoraISO });
+    const dif = unicos.filter((i: any) => i.status !== "igual").length;
+    await log("conferiu os remédios", dif ? dif + " diferença(s)" : (outros ? "contou outros remédios" : "toma tudo como prescrito"));
     return json(d, 200, { ok: true });
   }
 

@@ -187,6 +187,16 @@
   .es-res.alt{background:#fdf3e3;border-color:var(--warn-br)}
   .es-res .es-n{font-size:22px;font-weight:800;color:var(--fg)}
   .es-escol{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .es-item.es-esc{flex-wrap:wrap}
+  .es-item.es-esc .es-sn{flex-wrap:wrap;justify-content:flex-end}
+  .es-item .es-sn button{padding:6px 10px}
+  .es-grupo{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:12px 0 0}
+  .es-lista{display:flex;flex-direction:column;gap:6px}
+  .es-lista button{text-align:left;border:1px solid var(--line);background:var(--panel-2);color:var(--fg);border-radius:10px;padding:8px 12px;font-size:13px}
+  .es-lista button b{display:inline-block;min-width:22px}
+  .es-lista button small{display:block;color:var(--muted);margin-left:22px}
+  .es-lista button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+  .es-lista button.on small{color:#fff}
   .es-escol button{border:1px solid var(--line);background:var(--panel-2);color:var(--muted);border-radius:8px;padding:6px 12px;font-weight:600;font-size:12.5px}
   .es-escol button.on{background:var(--brand);border-color:var(--brand);color:#fff}
   .esc-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
@@ -1017,6 +1027,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <button type="button" class="li-voltar" id="li-voltar">‹ Outras opções</button>
     <div class="brand hero"><span class="brand-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="gB" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2f93d8"/><stop offset="1" stop-color="#0a5c9e"/></linearGradient><filter id="sB" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="0.6" stdDeviation="0.7" flood-color="#06365c" flood-opacity="0.35"/></filter></defs><rect x="1" y="1" width="46" height="46" rx="12" fill="url(#gB)"/><rect x="13" y="8.5" width="22" height="31" rx="4.5" fill="#fff" filter="url(#sB)"/><g fill="#0a6fbd"><rect x="21.6" y="12.6" width="4.8" height="13" rx="1.7"/><rect x="17.5" y="16.6" width="13" height="4.8" rx="1.7"/></g><rect x="17.5" y="28.6" width="13" height="1.3" rx="0.65" fill="#0a6fbd" opacity="0.22"/><path d="M17.5 33.6 H21 L22.4 31 L24 36 L25.6 32 L26.9 33.6 H30.5" fill="none" stroke="#0a6fbd" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="brand-txt"><span class="nm"><b>PEP</b> Clínico</span><span class="tg">Prontuário eletrônico · acesso restrito</span></span></div>
     <div id="cfg" class="cfg hidden"></div>
+    <div id="li-passo-senha">
     <div class="field"><label>E-mail</label><input id="li-email" class="f" type="email" autocomplete="username"></div>
     <div class="field"><label>Senha</label><input id="li-pass" class="f" type="password" autocomplete="current-password"></div>
     <button id="li-btn" class="btn primary block">Entrar</button>
@@ -1025,6 +1036,14 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
       <svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.9 2.4 30.3 0 24 0 14.6 0 6.5 5.4 2.6 13.2l7.9 6.2C12.3 13.3 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.4c-.5 2.9-2.2 5.3-4.6 7l7.1 5.5c4.2-3.9 6.6-9.6 6.6-16z"/><path fill="#FBBC05" d="M10.5 28.4c-.5-1.4-.7-2.9-.7-4.4s.3-3 .7-4.4l-7.9-6.2C1 16.5 0 20.1 0 24s1 7.5 2.6 10.6l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.3 0 11.6-2.1 15.5-5.7l-7.1-5.5c-2 1.3-4.5 2.1-8.4 2.1-6.3 0-11.7-3.8-13.5-9.1l-7.9 6.2C6.5 42.6 14.6 48 24 48z"/></svg>
       <span>Entrar com Google</span>
     </button>
+    </div>
+    <div id="li-mfa" hidden>
+      <p class="pl-info" style="text-align:center;line-height:1.5"><b>Login em duas etapas</b><br>Abra o aplicativo autenticador no seu celular e digite o código de 6 números do PEP Clínico.</p>
+      <div class="field"><label>Código</label><input id="li-mfa-cod" class="f" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="font-size:24px;letter-spacing:.3em;text-align:center"></div>
+      <div class="lock-msg" id="li-mfa-msg" hidden></div>
+      <button id="li-mfa-ok" class="btn primary block" type="button">Confirmar</button>
+      <button id="li-mfa-sair" class="btn ghost block" type="button" style="margin-top:8px">Usar outra conta</button>
+    </div>
   </div>
 </div>
 
@@ -1040,6 +1059,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <button class="btn ghost block" id="btn-agconsultas">Agenda de consultas</button>
     <button class="btn ghost block" id="btn-pedidos">Pedidos e lembretes <span class="ped-n" id="ped-n" hidden></span></button>
     <button class="btn ghost block" id="btn-recibos">Recibos</button>
+    <button class="btn ghost block so-clinico" id="btn-exames">Exames sem resultado</button>
     <button class="btn ghost block" id="btn-agonline">Agendamento online</button>
     <button class="btn ghost block so-clinico" id="btn-painel">Painel da unidade</button>
     <div style="display:flex;gap:6px" class="so-clinico"><button class="btn ghost block" id="btn-agenda" style="flex:1">Retornos</button><button class="btn ghost block" id="btn-busca" style="flex:1">Busca ativa</button></div>
@@ -1095,6 +1115,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
     <h2>Sessão bloqueada</h2>
     <p class="muted" id="lock-sub">Ficou um tempo sem uso. Digite sua senha para continuar.</p>
     <div id="lock-senha-area"><input id="lock-pass" class="f" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha"></div>
+    <div id="lock-mfa-area" hidden><input id="lock-cod" class="f" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="Código do autenticador" aria-label="Código do autenticador" style="font-size:20px;letter-spacing:.2em"></div>
     <div id="lock-msg" class="lock-msg" hidden></div>
     <div class="lock-acts">
       <button class="btn ghost" id="lock-sair" type="button">Sair da conta</button>
@@ -2337,7 +2358,10 @@ async function contarPedidos(){
   const {count,error}=await sb.from('pep_agenda').select('id',{count:'exact',head:true}).eq('status','solicitada').gte('data',hojeISO());
   let k=error?0:(count||0);
   if(ehClinico()&&papelAtual!=='legado'){ try{ let q=sb.from('pep_pedidos_receita').select('id',{count:'exact',head:true}).eq('status','pendente');
-    if(papelAtual==='profissional') q=q.eq('profissional_id',usuarioAtual); const r=await q; if(!r.error) k+=r.count||0; }catch(e){} }
+    if(papelAtual==='profissional') q=q.eq('profissional_id',usuarioAtual); const r=await q; if(!r.error) k+=r.count||0; }catch(e){}
+    try{ const [m,cc]=await Promise.all([sb.from('pep_medidas_paciente').select('id',{count:'exact',head:true}).not('alerta','is',null).is('visto_em',null),
+      sb.from('pep_conciliacoes').select('id',{count:'exact',head:true}).is('revisado_em',null)]);
+      if(!m.error) k+=m.count||0; if(!cc.error) k+=cc.count||0; }catch(e){} }
   if(n){ n.textContent=k; n.hidden=!k; }
   return k;
 }
@@ -2861,14 +2885,17 @@ async function renderRecibos(c){
       (todos?'<div class="field"><label>Profissional</label><select class="f" id="rc-prof"><option value="">Todos</option>'+profsEquipe.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+'</option>').join('')+'</select></div>':'')+
       '<div class="field"><label>Paciente</label><input class="f" id="rc-busca" placeholder="Nome ou CPF" value="'+esc(rcFiltro.busca)+'"></div>'+
       '<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:8px"><input type="checkbox" id="rc-canc"'+(rcFiltro.canc?' checked':'')+'> mostrar cancelados</label>'+
+      '<label style="display:flex;gap:6px;align-items:center;font-size:13px;padding-bottom:8px" title="Recibos que ainda não foram lançados no aplicativo Receita Saúde"><input type="checkbox" id="rc-rs"'+(rcFiltro.rs?' checked':'')+'> só os que faltam no Receita Saúde</label>'+
     '</div>'+
     '<div class="rc-acoes"><button class="btn ghost sm" id="rc-imp">Imprimir selecionados</button><button class="btn ghost sm" id="rc-pdf">PDF dos selecionados</button>'+
       '<button class="btn ghost sm" id="rc-csv">Planilha (CSV)</button><button class="btn ghost sm" id="rc-carne">Relatório mensal (Carnê-Leão)</button>'+
-      '<button class="btn ghost sm" id="rc-informe">Informe anual do paciente</button><span class="sp" style="flex:1"></span><span class="rc-tot" id="rc-tot"></span></div>'+
+      '<button class="btn ghost sm" id="rc-informe">Informe anual do paciente</button><button class="btn ghost sm" id="rc-rslote" title="Arquivo para importar no Carnê-Leão Web (lançamento em lote)">Receita Saúde em lote</button><span class="sp" style="flex:1"></span><span class="rc-tot" id="rc-tot"></span></div>'+
     '<div id="rc-tab"><div class="muted">Carregando…</div></div></div></div>';
   if(todos) $('rc-prof').value=rcFiltro.prof||'';
   const recarregar=()=>{ rcFiltro.de=$('rc-de').value||rcFiltro.de; rcFiltro.ate=$('rc-ate').value||rcFiltro.ate; if(todos) rcFiltro.prof=$('rc-prof').value; rcFiltro.canc=$('rc-canc').checked; carregarRecibos(); };
-  ['rc-de','rc-ate','rc-canc'].forEach(i=>$(i).onchange=recarregar); if(todos) $('rc-prof').onchange=recarregar;
+  ['rc-de','rc-ate','rc-canc'].forEach(i=>$(i).onchange=recarregar);
+  $('rc-rs').onchange=()=>{ rcFiltro.rs=$('rc-rs').checked; desenharRecibos(); };
+  $('rc-rslote').onclick=()=>exportarReceitaSaudeLote(); if(todos) $('rc-prof').onchange=recarregar;
   $('rc-per').onchange=()=>{ const v=$('rc-per').value, d=new Date(), y=d.getFullYear(), m=d.getMonth(); const iso=x=>isoLocal(x);
     if(v==='mes'){ $('rc-de').value=iso(new Date(y,m,1)); $('rc-ate').value=hj; }
     if(v==='mesant'){ $('rc-de').value=iso(new Date(y,m-1,1)); $('rc-ate').value=iso(new Date(y,m,0)); }
@@ -2891,27 +2918,31 @@ async function renderRecibos(c){
   carregarRecibos();
 }
 function visiveis(){ const b=normNome(rcFiltro.busca), bd=soDigitos(rcFiltro.busca);
-  return rcLista.filter(r=>(rcFiltro.canc||!r.cancelado)&&(!b&&!bd||(b&&normNome(r.paciente_nome+' '+(r.pagador_nome||'')).includes(b))||(bd.length>=3&&(String(r.paciente_cpf||'')+String(r.pagador_cpf||'')).includes(bd)))); }
+  return rcLista.filter(r=>(rcFiltro.canc||!r.cancelado)&&(!rcFiltro.rs||(!r.cancelado&&!r.receita_saude_em))&&(!b&&!bd||(b&&normNome(r.paciente_nome+' '+(r.pagador_nome||'')).includes(b))||(bd.length>=3&&(String(r.paciente_cpf||'')+String(r.pagador_cpf||'')).includes(bd)))); }
 async function carregarRecibos(){
   const box=$('rc-tab'); if(!box) return; box.innerHTML='<div class="muted">Carregando…</div>';
   let q=sb.from('pep_recibos').select('*').gte('data',rcFiltro.de).lte('data',rcFiltro.ate).order('data',{ascending:false}).order('numero',{ascending:false}).limit(2000);
   if(rcFiltro.prof) q=q.eq('profissional_id',rcFiltro.prof);
   const {data,error}=await q; if(!document.body.contains(box)) return;
   if(error){ box.innerHTML='<div class="empty">Não consegui carregar: '+esc(error.message)+'</div>'; return; }
-  rcLista=data||[]; desenharRecibos(); }
+  rcLista=data||[]; rsOK=rsOK_(); desenharRecibos(); }
 function desenharRecibos(){
   const box=$('rc-tab'); if(!box) return; const l=visiveis(), validos=l.filter(r=>!r.cancelado);
   $('rc-tot').textContent=validos.length+' recibo(s) · '+moedaBR(validos.reduce((a,r)=>a+Number(r.valor),0));
   const multi=new Set(rcLista.map(r=>r.profissional_id)).size>1||papelAtual!=='profissional';
+  const faltamRS=rcLista.filter(r=>!r.cancelado&&!r.receita_saude_em).length;
+  $('rc-tot').textContent+=(rsOK&&faltamRS?' · '+faltamRS+' ainda não lançado(s) no Receita Saúde':'');
   if(!l.length){ box.innerHTML='<div class="empty">Nenhum recibo neste período.'+(papelAtual==='secretaria'||ehClinico()?' Emita pela ficha do paciente → "Recibo / declaração".':'')+'</div>'; return; }
   box.innerHTML='<div style="overflow-x:auto"><table class="rc-tab"><thead><tr><th><input type="checkbox" id="rc-todos" title="Marcar todos"></th><th>Nº</th><th>Data</th><th>Paciente</th>'+(multi?'<th class="so-largo">Profissional</th>':'')+
     '<th class="so-largo">Pagamento</th><th style="text-align:right">Valor</th><th></th></tr></thead><tbody>'+
     l.map(r=>'<tr class="'+(r.cancelado?'canc':'')+'"><td><input type="checkbox" data-rcs="'+esc(r.id)+'"></td><td>'+String(r.numero).padStart(4,'0')+'</td><td>'+esc(dataBRsimples(r.data))+'</td>'+
       '<td>'+esc(r.paciente_nome)+(r.pagador_nome?'<div class="muted" style="font-size:12px">pago por '+esc(r.pagador_nome)+'</div>':'')+(r.cancelado?'<div style="font-size:12px;color:#c62828">cancelado: '+esc(r.motivo_cancelamento||'')+'</div>':'')+'</td>'+
       (multi?'<td class="so-largo">'+esc(r.prof_nome)+'</td>':'')+'<td class="so-largo">'+esc(r.forma_pagamento||'')+'</td><td class="v">'+esc(moedaBR(r.valor))+'</td>'+
-      '<td style="white-space:nowrap"><button class="btn ghost sm" data-rc2="'+esc(r.id)+'">2ª via</button>'+(r.cancelado?'':' <button class="btn ghost sm" data-rcx="'+esc(r.id)+'" style="color:#c62828">Cancelar</button>')+'</td></tr>').join('')+
+      '<td style="white-space:nowrap">'+(rsOK&&!r.cancelado?(r.receita_saude_em?'<button class="btn ghost sm" data-rcrs="'+esc(r.id)+'" title="Lançado no Receita Saúde em '+esc(dataHoraBR(r.receita_saude_em))+'" style="color:#1b6b34">✓ Receita Saúde</button> '
+        :'<button class="btn ghost sm" data-rcrs="'+esc(r.id)+'" title="Ver os campos para copiar no aplicativo Receita Saúde">Receita Saúde</button> '):'')+'<button class="btn ghost sm" data-rc2="'+esc(r.id)+'">2ª via</button>'+(r.cancelado?'':' <button class="btn ghost sm" data-rcx="'+esc(r.id)+'" style="color:#c62828">Cancelar</button>')+'</td></tr>').join('')+
     '</tbody></table></div>';
   $('rc-todos').onchange=()=>box.querySelectorAll('[data-rcs]').forEach(x=>x.checked=$('rc-todos').checked);
+  box.querySelectorAll('[data-rcrs]').forEach(b=>b.onclick=()=>{ const r=rcLista.find(x=>x.id===b.dataset.rcrs); if(r) abrirReceitaSaude(r); });
   box.querySelectorAll('[data-rc2]').forEach(b=>b.onclick=()=>{ const r=rcLista.find(x=>x.id===b.dataset.rc2); const d=r&&docReciboDeRegistro(r); if(d) imprimirDoc(d); });
   box.querySelectorAll('[data-rcx]').forEach(b=>b.onclick=async()=>{ const r=rcLista.find(x=>x.id===b.dataset.rcx); if(!r) return;
     const mot=prompt('Cancelar o recibo nº '+String(r.numero).padStart(4,'0')+' de '+r.paciente_nome+' ('+moedaBR(r.valor)+')?\n\nO recibo continua registrado como cancelado. Informe o motivo:','');
@@ -2920,6 +2951,63 @@ function desenharRecibos(){
     if(error){ toast('Não consegui cancelar: '+error.message,true); return; }
     registrarAcesso('recibo',r.paciente_id,'cancelou o recibo nº '+r.numero+' · '+r.prof_nome+' · '+mot.trim().slice(0,60)); toast('Recibo cancelado'); carregarRecibos(); });
 }
+// janela criada na hora (mesmo visual das outras); devolve o elemento .overlay
+function modalDinamico(id,titulo,corpo,rodape){
+  let o=$(id); if(!o){ o=document.createElement('div'); o.className='overlay'; o.id=id; document.body.appendChild(o);
+    o.addEventListener('click',e=>{ if(e.target===o||e.target.closest('[data-fecha]')) o.classList.remove('open'); }); }
+  o.innerHTML='<div class="modal"><div class="mh"><span>'+esc(titulo)+'</span><button class="x" data-fecha type="button" aria-label="Fechar">✕</button></div><div class="mb">'+corpo+'</div>'+(rodape?'<div class="mf">'+rodape+'</div>':'')+'</div>';
+  o.classList.add('open'); return o; }
+// ---------- Receita Saúde (Receita Federal): cada campo pronto para copiar e marcar como lançado ----------
+const rsOK_=()=>rcLista.length===0||Object.prototype.hasOwnProperty.call(rcLista[0],'receita_saude_em');
+let rsOK=true;
+function camposReceitaSaude(r){
+  const pagadorEhPac=!r.pagador_nome;
+  const cpfPag=soDigitos(pagadorEhPac?r.paciente_cpf:r.pagador_cpf), cpfBen=soDigitos(r.paciente_cpf);
+  return {pagadorEhPac, cpfPag, cpfBen, valor:Number(r.valor).toFixed(2).replace('.',','), data:dataBRsimples(r.data),
+    descricao:String(r.referente||'consulta médica').slice(0,255),
+    faltas:[cpfPag.length!==11?'CPF de quem pagou':null,(!pagadorEhPac&&cpfBen.length!==11)?'CPF do paciente (beneficiário)':null].filter(Boolean)}; }
+function abrirReceitaSaude(r){
+  const c=camposReceitaSaude(r);
+  const linha=(rot,val,copiar)=>'<div style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)"><span style="flex:0 0 46%;font-size:13px" class="muted">'+esc(rot)+'</span>'+
+    '<b style="flex:1;word-break:break-word">'+esc(val||'—')+'</b>'+(copiar&&val?'<button class="btn ghost sm" data-copiar="'+esc(val)+'" type="button">Copiar</button>':'')+'</div>';
+  const m=modalDinamico('m-rs','Receita Saúde · recibo nº '+String(r.numero).padStart(4,'0'),
+    '<div class="muted" style="font-size:13px;line-height:1.5;margin-bottom:8px">No aplicativo Receita Saúde, toque em emitir recibo e copie os campos abaixo. O recibo do aplicativo deve ser emitido na data do pagamento (dá para lançar atrasado até o fim de fevereiro do ano seguinte, com multa por mês de atraso).</div>'+
+    (c.faltas.length?'<div class="avso outro" style="margin-bottom:8px">Falta no recibo: '+esc(c.faltas.join(' e '))+'. Sem isso o aplicativo não aceita; confira no cadastro.</div>':'')+
+    linha('CPF de quem pagou',fmtCPF(c.cpfPag),true)+
+    linha('Quem pagou é o paciente?',c.pagadorEhPac?'Sim':'Não',false)+
+    (c.pagadorEhPac?'':linha('CPF do paciente (beneficiário)',fmtCPF(c.cpfBen),true))+
+    linha('Valor',c.valor,true)+linha('Data do pagamento',c.data,true)+linha('Descrição',c.descricao,true)+
+    '<div style="margin-top:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">'+(r.receita_saude_em
+      ?'<span style="color:#1b6b34">✓ Marcado como lançado em '+esc(dataHoraBR(r.receita_saude_em))+'</span><span style="flex:1"></span><button class="btn ghost sm" id="rs-desmarcar" type="button">Desmarcar</button>'
+      :'<span style="flex:1"></span><button class="btn primary sm" id="rs-marcar" type="button">Já lancei no Receita Saúde</button>')+'</div>');
+  m.querySelectorAll('[data-copiar]').forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.copiar); b.textContent='Copiado'; setTimeout(()=>{ b.textContent='Copiar'; },1500); }catch(e){ toast('Não consegui copiar; selecione e copie à mão',true); } });
+  const marcar=async(sim)=>{
+    const {data,error}=await sb.from('pep_recibos').update({receita_saude_em:sim?new Date().toISOString():null}).eq('id',r.id).select('receita_saude_em').maybeSingle();
+    if(error){ toast('Não consegui marcar: '+error.message,true); return; }
+    r.receita_saude_em=data?data.receita_saude_em:(sim?new Date().toISOString():null);
+    registrarAcesso('recibo',r.paciente_id,(sim?'marcou':'desmarcou')+' o recibo nº '+r.numero+' como lançado no Receita Saúde');
+    closeM('m-rs'); toast(sim?'Marcado como lançado':'Marca retirada'); desenharRecibos(); };
+  if($('rs-marcar')) $('rs-marcar').onclick=()=>marcar(true);
+  if($('rs-desmarcar')) $('rs-desmarcar').onclick=()=>{ if(confirm('Tirar a marca de lançado no Receita Saúde deste recibo?')) marcar(false); };
+}
+// arquivo de importação do Carnê-Leão Web (Escrituração → Importar): sem cabeçalho, ";" e 16 colunas; um arquivo por profissional e por ano
+function linhasCarneLeao(rs){
+  const sa=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[;\r\n]+/g,' ').trim();
+  return rs.map(r=>{ const c=camposReceitaSaude(r);
+    return [c.data,'R01.001.001','225',c.valor,'',sa(c.descricao).slice(0,255),'PF',c.cpfPag,c.pagadorEhPac?c.cpfPag:c.cpfBen,'','','','','S',soDigitos(r.prof_cpf),''].join(';'); }); }
+function exportarReceitaSaudeLote(){
+  const l=visiveis().filter(r=>!r.cancelado&&!r.receita_saude_em);
+  if(!l.length){ toast('Nenhum recibo do período falta no Receita Saúde',true); return; }
+  const semCpf=l.filter(r=>camposReceitaSaude(r).faltas.length), ok=l.filter(r=>!camposReceitaSaude(r).faltas.length);
+  if(!ok.length){ toast('Todos os recibos do período estão sem CPF de quem pagou. Complete o cadastro primeiro.',true); return; }
+  const grupos={}; ok.forEach(r=>{ const k=r.profissional_id+'|'+r.data.slice(0,4); (grupos[k]=grupos[k]||[]).push(r); });
+  const ks=Object.keys(grupos); let partes=0;
+  if(!confirm(ok.length+' recibo(s) vão para '+(ks.length>1?ks.length+' arquivos (um por profissional e por ano)':'o arquivo')+'.'+(semCpf.length?'\n'+semCpf.length+' recibo(s) ficaram de fora por falta de CPF.':'')+
+    '\n\nNo Carnê-Leão Web (e-CAC): Escrituração → Importar escrituração. Confira a prévia antes de confirmar lá. Depois de importar, marque os recibos como lançados aqui (botão "Receita Saúde" de cada um).\n\nBaixar agora?')) return;
+  ks.forEach(k=>{ const rs=grupos[k].sort((a,b)=>a.data<b.data?-1:a.data>b.data?1:a.numero-b.numero);
+    for(let i=0;i<rs.length;i+=1000){ partes++; const pedaco=rs.slice(i,i+1000), nome=normNome(rs[0].prof_nome).split(' ')[0]||'prof';
+      baixarTexto(linhasCarneLeao(pedaco).join('\r\n')+'\r\n','receita-saude-'+nome+'-'+k.split('|')[1]+(rs.length>1000?'-parte'+(i/1000+1):'')+'.csv','text/csv'); } });
+  registrarAcesso('recibo',null,'exportou '+ok.length+' recibo(s) para importação no Carnê-Leão'); }
 function docCarneLeao(rs,de,ate){
   const r0=rs[0], porMes={}; rs.slice().sort((a,b)=>a.data<b.data?-1:a.data>b.data?1:a.numero-b.numero).forEach(r=>{ (porMes[r.data.slice(0,7)]=porMes[r.data.slice(0,7)]||[]).push(r); });
   const total=rs.reduce((a,r)=>a+Number(r.valor),0);
@@ -2980,6 +3068,167 @@ function docRecibo(dados){
 }
 // ---------- pedidos e lembretes: renovação de receita, vagas por desmarcação e lista de espera ----------
 let leSel=null, leT=null;
+// ---------- exames pedidos que ainda não voltaram ----------
+let exFiltro=null;
+const ST_EX={chegou:{rot:'chegou, falta revisar',cor:'#8a5a00',bg:'#fff4d6'},revisado:{rot:'revisado',cor:'#1b6b34',bg:'#e3f4e8'},dispensado:{rot:'não vai fazer',cor:'#666',bg:'#eee'}};
+// itens pedidos (com paciente e profissional) + situação de cada um + resultados lançados depois do pedido
+async function carregarExamesPedidos(desde,pacienteId){
+  let q=sb.from('pep_solicitacao_itens').select('id,no_procedimento,co_procedimento,pep_solicitacoes_exames!inner(id,data_solicitacao,tipo,pep_atendimentos!inner(paciente_id,profissional_id,pep_pacientes(nome,telefone)))')
+    .gte('pep_solicitacoes_exames.data_solicitacao',desde).order('created_at',{ascending:false}).limit(2000);
+  if(pacienteId) q=q.eq('pep_solicitacoes_exames.pep_atendimentos.paciente_id',pacienteId);
+  const {data,error}=await q; if(error) throw error;
+  const itens=(data||[]).map(x=>{ const s=x.pep_solicitacoes_exames, a=s.pep_atendimentos;
+    return {id:x.id,nome:x.no_procedimento||x.co_procedimento||'Exame',codigo:x.co_procedimento,sol:s.id,data:String(s.data_solicitacao).slice(0,10),
+      paciente_id:a.paciente_id,profissional_id:a.profissional_id,pac:(a.pep_pacientes&&a.pep_pacientes.nome)||'Paciente',tel:a.pep_pacientes&&a.pep_pacientes.telefone,status:null}; });
+  const st={}, ids=itens.map(i=>i.id);
+  for(let i=0;i<ids.length;i+=150){ const r=await sb.from('pep_exame_status').select('item_id,status,atualizado_em').in('item_id',ids.slice(i,i+150)); if(r.error) throw r.error; (r.data||[]).forEach(x=>{ st[x.item_id]=x; }); }
+  itens.forEach(i=>{ const x=st[i.id]; if(x){ i.status=x.status; i.status_em=x.atualizado_em; } });
+  const pacs=[...new Set(itens.map(i=>i.paciente_id))], res={};
+  for(let i=0;i<pacs.length;i+=150){ const r=await sb.from('pep_resultados').select('paciente_id,data_coleta,exame,analito,created_at').in('paciente_id',pacs.slice(i,i+150)).gte('data_coleta',desde);
+    (r.data||[]).forEach(x=>{ (res[x.paciente_id]=res[x.paciente_id]||[]).push(x); }); }
+  itens.forEach(i=>{ const l=(res[i.paciente_id]||[]).filter(r=>String(r.data_coleta)>=i.data); if(l.length) i.resultado_em=l.map(r=>r.data_coleta).sort().pop(); });
+  return itens; }
+async function marcarExame(ids,status){
+  const r=status?await sb.from('pep_exame_status').upsert(ids.map(id=>({item_id:id,status})),{onConflict:'item_id'}):await sb.from('pep_exame_status').delete().in('item_id',ids);
+  if(r.error){ toast('Não consegui gravar: '+r.error.message,true); return false; } return true; }
+async function renderExamesPendentes(c){
+  c.innerHTML='<div class="phead"><div><div class="nm">Exames sem resultado</div><div class="mt">Exames pedidos que ainda não voltaram e resultados que chegaram e falta revisar</div></div><div class="sp"></div><button class="btn ghost" id="ex-atual">Atualizar</button></div><div id="ex-corpo"><div class="muted">Carregando…</div></div>';
+  $('ex-atual').onclick=()=>renderMain();
+  const box=$('ex-corpo');
+  if(!exFiltro) exFiltro={meses:6,ver:'pendentes',prof:papelAtual==='profissional'?usuarioAtual:'',busca:''};
+  const desde=isoLocal(new Date(new Date().getFullYear(),new Date().getMonth()-exFiltro.meses,new Date().getDate()));
+  let itens;
+  try{ itens=await carregarExamesPedidos(desde); }
+  catch(e){ if(!document.body.contains(box)) return; box.innerHTML='<div class="empty">'+(/pep_exame_status/.test(e.message||'')?'Rode o etapa5_schema.sql no Supabase para usar esta tela.':'Não consegui carregar: '+esc(e.message||''))+'</div>'; return; }
+  if(tela!=='exames'||pacienteSel||!document.body.contains(box)) return;
+  const desenhar=()=>{
+    const b=normNome(exFiltro.busca);
+    let l=itens.filter(i=>(!exFiltro.prof||i.profissional_id===exFiltro.prof)&&(!b||normNome(i.pac).includes(b)));
+    const nPend=l.filter(i=>!i.status).length, nRev=l.filter(i=>i.status==='chegou').length;
+    l=l.filter(i=>exFiltro.ver==='pendentes'?!i.status:exFiltro.ver==='revisar'?i.status==='chegou':true);
+    const grupos={}; l.forEach(i=>{ (grupos[i.sol]=grupos[i.sol]||[]).push(i); });
+    const gs=Object.values(grupos).sort((a,z)=>a[0].data.localeCompare(z[0].data));
+    const dias=d=>Math.round((Date.now()-Date.parse(d+'T12:00:00'))/86400000);
+    let h='<div class="card"><div class="cb"><div class="rc-filtros">'+
+      '<div class="field"><label>Mostrar</label><select class="f" id="ex-ver"><option value="pendentes">Sem resultado ('+nPend+')</option><option value="revisar">Chegou, falta revisar ('+nRev+')</option><option value="todos">Todos</option></select></div>'+
+      '<div class="field"><label>Pedidos nos últimos</label><select class="f" id="ex-meses"><option value="3">3 meses</option><option value="6">6 meses</option><option value="12">12 meses</option><option value="24">24 meses</option></select></div>'+
+      (papelAtual!=='profissional'&&variosProfs()?'<div class="field"><label>Profissional</label><select class="f" id="ex-prof"><option value="">Todos</option>'+profsEquipe.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.nome)+'</option>').join('')+'</select></div>':'')+
+      '<div class="field"><label>Paciente</label><input class="f" id="ex-busca" placeholder="Nome" value="'+esc(exFiltro.busca)+'"></div></div>'+
+      '<div class="muted" style="font-size:12.5px">Quando o resultado chegar, marque <b>Chegou</b> (ou lance os valores na ficha). Depois de olhar, marque <b>Revisado</b>. <b>Não vai fazer</b> tira o exame da lista.</div></div></div>';
+    h+=gs.length?gs.map(g=>{ const i0=g[0], d=dias(i0.data), res=g.find(i=>i.resultado_em);
+      return '<div class="card" style="margin-top:10px"><div class="ch"><span><b>'+esc(i0.pac)+'</b> <span class="muted" style="font-weight:400">· pedido em '+esc(dataBRsimples(i0.data))+' (há '+d+' dia'+(d===1?'':'s')+')'+(variosProfs()&&i0.profissional_id?' · '+esc(nomeProfissional(i0.profissional_id)||''):'')+'</span></span>'+
+        '<span style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn ghost sm" data-exabrir="'+esc(i0.paciente_id)+'">Abrir paciente</button>'+(i0.tel?'<button class="btn ghost sm" data-exwa="'+esc(i0.sol)+'">Lembrar (WhatsApp)</button>':'')+
+        (g.some(i=>!i.status)?'<button class="btn ghost sm" data-extodos="'+esc(i0.sol)+'">Todos chegaram</button>':'')+'</span></div><div class="cb" style="gap:0">'+
+        (res?'<div class="avso outro" style="margin-bottom:6px">Há resultado lançado na ficha com coleta em '+esc(dataBRsimples(res.resultado_em))+'. Confira se é deste pedido.</div>':'')+
+        g.map(i=>'<div class="lin" style="padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">'+esc(i.nome)+(i.status?' <span class="chip" style="background:'+ST_EX[i.status].bg+';color:'+ST_EX[i.status].cor+'">'+ST_EX[i.status].rot+'</span>':'')+'</span>'+
+          '<span style="display:flex;gap:6px;flex-wrap:wrap">'+(!i.status?'<button class="btn ghost sm" data-exst="chegou" data-exid="'+esc(i.id)+'">Chegou</button><button class="btn ghost sm" data-exst="revisado" data-exid="'+esc(i.id)+'">Revisado</button><button class="btn ghost sm" data-exst="dispensado" data-exid="'+esc(i.id)+'">Não vai fazer</button>'
+            :(i.status==='chegou'?'<button class="btn primary sm" data-exst="revisado" data-exid="'+esc(i.id)+'">Revisado</button>':'')+'<button class="btn ghost sm" data-exst="" data-exid="'+esc(i.id)+'">Desfazer</button>')+'</span></div>').join('')+'</div></div>'; }).join('')
+      :'<div class="empty" style="margin-top:10px">'+(exFiltro.ver==='pendentes'?'Nenhum exame esperando resultado neste período. 👍':exFiltro.ver==='revisar'?'Nada para revisar.':'Nenhum exame pedido neste período.')+'</div>';
+    box.innerHTML=h;
+    $('ex-ver').value=exFiltro.ver; $('ex-meses').value=String(exFiltro.meses); if($('ex-prof')) $('ex-prof').value=exFiltro.prof||'';
+    $('ex-ver').onchange=()=>{ exFiltro.ver=$('ex-ver').value; desenhar(); };
+    $('ex-meses').onchange=()=>{ exFiltro.meses=+$('ex-meses').value; renderMain(); };
+    if($('ex-prof')) $('ex-prof').onchange=()=>{ exFiltro.prof=$('ex-prof').value; desenhar(); };
+    let tB=null; $('ex-busca').oninput=()=>{ clearTimeout(tB); tB=setTimeout(()=>{ exFiltro.busca=$('ex-busca').value; desenhar(); const e=$('ex-busca'); if(e){ e.focus(); e.setSelectionRange(e.value.length,e.value.length); } },250); };
+    box.querySelectorAll('[data-exabrir]').forEach(b=>b.onclick=()=>abrirPacientePorId(b.dataset.exabrir,false));
+    box.querySelectorAll('[data-exst]').forEach(b=>b.onclick=async()=>{ b.disabled=true; const st=b.dataset.exst||null;
+      if(await marcarExame([b.dataset.exid],st)){ const i=itens.find(x=>x.id===b.dataset.exid); if(i){ i.status=st; } desenhar(); } else b.disabled=false; });
+    box.querySelectorAll('[data-extodos]').forEach(b=>b.onclick=async()=>{ const g=itens.filter(i=>i.sol===b.dataset.extodos&&!i.status);
+      if(await marcarExame(g.map(i=>i.id),'chegou')){ g.forEach(i=>{ i.status='chegou'; }); desenhar(); } });
+    box.querySelectorAll('[data-exwa]').forEach(b=>b.onclick=()=>{ const g=itens.filter(i=>i.sol===b.dataset.exwa), i0=g[0];
+      abrirWhats(i0.tel,'Olá, '+String(i0.pac).split(' ')[0]+'. Tudo bem? Os exames que pedi em '+dataBRsimples(i0.data)+' ('+g.filter(i=>!i.status).map(i=>i.nome).join(', ')+') já ficaram prontos? Quando tiver os resultados, por favor traga ou marque um retorno.'); });
+  };
+  desenhar();
+}
+// ---------- medidas de casa e conciliação de remédios (enviadas pelo portal) ----------
+const MOMENTO_GLI={jejum:'em jejum',antes_refeicao:'antes de refeição',apos_refeicao:'depois de refeição',ao_deitar:'ao deitar',outro:''};
+const quandoMedida=m=>new Date(m.medido_em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+function textoMedida(m){
+  if(m.tipo==='pa') return 'PA '+m.sistolica+'/'+m.diastolica+' mmHg'+(m.fc?' · FC '+m.fc:'');
+  if(m.tipo==='glicemia') return 'Glicemia '+m.glicemia+' mg/dL'+(MOMENTO_GLI[m.momento]?' '+MOMENTO_GLI[m.momento]:'');
+  return 'Peso '+String(m.peso_kg).replace('.',',')+' kg'; }
+const ROT_CONC={igual:'toma como prescrito',diferente:'toma de outro jeito',parou:'parou de tomar',nao_tem:'não tem / não conseguiu'};
+async function secoesPortalCasa(){
+  const [md,cc]=await Promise.all([
+    sb.from('pep_medidas_paciente').select('*,pep_pacientes(nome,telefone)').not('alerta','is',null).is('visto_em',null).order('criado_em',{ascending:false}).limit(50),
+    sb.from('pep_conciliacoes').select('*,pep_pacientes(nome)').is('revisado_em',null).order('criado_em',{ascending:false}).limit(50)]);
+  let h='';
+  if(!md.error){ const l=md.data||[];
+    h+='<div class="ped-sec">📈 Medidas de casa com alerta <small>'+(l.length||'nenhuma')+'</small></div>';
+    h+=l.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+l.map(m=>'<div class="ped-row"><div class="ped-q">'+esc(quandoMedida(m))+'<small>pelo portal</small></div>'+
+      '<div class="ped-tx"><b>'+esc((m.pep_pacientes&&m.pep_pacientes.nome)||'Paciente')+'</b><div style="color:#c62828;font-weight:600">'+esc(textoMedida(m))+'</div><div class="muted">'+esc(m.alerta)+'</div>'+(m.observacao?'<div class="muted">Recado: '+esc(m.observacao)+'</div>':'')+'</div>'+
+      '<div class="ag-ac"><button class="btn ghost sm" data-pcabrir="'+esc(m.paciente_id)+'">Abrir paciente</button>'+(m.pep_pacientes&&m.pep_pacientes.telefone?'<button class="btn ghost sm" data-pcwa="'+esc(m.id)+'">WhatsApp</button>':'')+'<button class="btn primary sm" data-mdvisto="'+esc(m.id)+'">Visto</button></div></div>').join('')+'</div></div>'
+      :'<div class="empty">Nenhuma medida fora do esperado. Quando um paciente registrar pressão ou glicemia muito alta ou baixa no portal, aparece aqui.</div>'; }
+  if(!cc.error){ const l=cc.data||[];
+    h+='<div class="ped-sec">💊 Conferência de remédios antes da consulta <small>'+(l.length||'nenhuma nova')+'</small></div>';
+    h+=l.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+l.map(x=>{ const it=Array.isArray(x.itens)?x.itens:[], dif=it.filter(i=>i.status&&i.status!=='igual');
+      return '<div class="ped-row"><div class="ped-q">'+esc(dataBRsimples(x.criado_em))+'<small>pelo portal</small></div><div class="ped-tx"><b>'+esc((x.pep_pacientes&&x.pep_pacientes.nome)||'Paciente')+'</b>'+
+        '<div class="muted">'+(dif.length?dif.length+' diferença(s): '+esc(dif.map(i=>i.nome+' ('+(ROT_CONC[i.status]||i.status)+')').join('; ')):'Toma tudo como prescrito')+(x.outros?' · outros: '+esc(x.outros):'')+'</div></div>'+
+        '<div class="ag-ac"><button class="btn ghost sm" data-pcabrir="'+esc(x.paciente_id)+'">Abrir paciente</button><button class="btn primary sm" data-ccvisto="'+esc(x.id)+'">Visto</button></div></div>'; }).join('')+'</div></div>'
+      :'<div class="empty">Nenhuma conferência nova. O paciente confere a lista de remédios pelo portal antes da consulta.</div>'; }
+  setTimeout(()=>ligarPortalCasa(md.data||[]),0);
+  return h; }
+function ligarPortalCasa(medidas){
+  document.querySelectorAll('[data-pcabrir]').forEach(b=>b.onclick=()=>abrirPacientePorId(b.dataset.pcabrir,false));
+  document.querySelectorAll('[data-pcwa]').forEach(b=>b.onclick=()=>{ const m=medidas.find(x=>x.id===b.dataset.pcwa); if(!m) return;
+    abrirWhats(m.pep_pacientes.telefone,'Olá, '+String(m.pep_pacientes.nome||'').split(' ')[0]+'. Vi a sua medida de '+quandoMedida(m)+' ('+textoMedida(m)+') no portal. '); });
+  const visto=(tab,campo,attr)=>document.querySelectorAll('['+attr+']').forEach(b=>b.onclick=async()=>{ b.disabled=true;
+    const {error}=await sb.from(tab).update({[campo]:new Date().toISOString()}).eq('id',b.getAttribute(attr));
+    if(error){ b.disabled=false; toast('Não consegui marcar: '+error.message,true); return; }
+    const row=b.closest('.ped-row'); if(row) row.remove(); contarPedidos(); });
+  visto('pep_medidas_paciente','visto_em','data-mdvisto'); visto('pep_conciliacoes','revisado_em','data-ccvisto'); }
+// gráfico simples das medidas de casa (PA: duas linhas; glicemia e peso: uma)
+function graficoMedidas(l,tipo){
+  const W=330,H=140,L=38,R=10,T=10,B=22,w=W-L-R,h=H-T-B; const pts=l.slice().sort((a,b)=>a.medido_em<b.medido_em?-1:1);
+  if(pts.length<2) return '';
+  const series=tipo==='pa'?[['sistolica','#c62828'],['diastolica','#1a7fcf']]:tipo==='glicemia'?[['glicemia','#8a5a00']]:[['peso_kg','#2e7d32']];
+  const vals=pts.flatMap(p=>series.map(s=>Number(p[s[0]]))).filter(v=>!isNaN(v)); let lo=Math.min(...vals), hi=Math.max(...vals);
+  const ref=tipo==='pa'?[80,140]:tipo==='glicemia'?[70,180]:null; if(ref){ lo=Math.min(lo,ref[0]); hi=Math.max(hi,ref[1]); }
+  if(lo===hi){ lo-=1; hi+=1; } const pad=(hi-lo)*.1; lo-=pad; hi+=pad;
+  const t0=Date.parse(pts[0].medido_em), t1=Date.parse(pts[pts.length-1].medido_em);
+  const px=t=>L+(t1===t0?w/2:(t-t0)/(t1-t0)*w), py=v=>T+h-(v-lo)/(hi-lo)*h;
+  let g='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;max-width:420px" role="img" aria-label="Gráfico das medidas">';
+  if(ref) ref.forEach(v=>{ g+='<line x1="'+L+'" x2="'+(W-R)+'" y1="'+py(v)+'" y2="'+py(v)+'" stroke="#bbb" stroke-dasharray="3 3"/><text x="'+(L-4)+'" y="'+(py(v)+4)+'" font-size="9" text-anchor="end" fill="#888">'+v+'</text>'; });
+  series.forEach(([k,cor])=>{ const ok=pts.filter(p=>p[k]!=null);
+    g+='<polyline fill="none" stroke="'+cor+'" stroke-width="1.8" points="'+ok.map(p=>px(Date.parse(p.medido_em))+','+py(Number(p[k]))).join(' ')+'"/>';
+    ok.forEach(p=>{ g+='<circle cx="'+px(Date.parse(p.medido_em))+'" cy="'+py(Number(p[k]))+'" r="2.6" fill="'+(p.alerta?'#c62828':cor)+'"><title>'+esc(quandoMedida(p)+' · '+textoMedida(p))+'</title></circle>'; }); });
+  const d=x=>new Date(x).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit'});
+  g+='<text x="'+L+'" y="'+(H-6)+'" font-size="9" fill="#888">'+d(pts[0].medido_em)+'</text><text x="'+(W-R)+'" y="'+(H-6)+'" font-size="9" text-anchor="end" fill="#888">'+d(pts[pts.length-1].medido_em)+'</text></svg>';
+  return g; }
+// cartão na ficha: o que o paciente mandou pelo portal (some quando não há nada)
+async function renderCardCasa(card,p){
+  const [md,cc]=await Promise.all([sb.from('pep_medidas_paciente').select('*').eq('paciente_id',p.id).order('medido_em',{ascending:false}).limit(120),
+    sb.from('pep_conciliacoes').select('*').eq('paciente_id',p.id).order('criado_em',{ascending:false}).limit(3)]);
+  if(!pacienteSel||pacienteSel.id!==p.id||!card.isConnected) return;
+  const meds=md.error?[]:(md.data||[]), concs=cc.error?[]:(cc.data||[]);
+  if(!meds.length&&!concs.length){ card.remove(); return; }
+  let h='<div class="ch"><span>Enviado pelo paciente (portal)</span></div><div class="cb">';
+  if(meds.length){
+    const media=(l,k)=>l.length?Math.round(l.reduce((a,x)=>a+Number(x[k]),0)/l.length):null, d30=Date.now()-30*86400000;
+    ['pa','glicemia','peso'].forEach(t=>{ const l=meds.filter(m=>m.tipo===t); if(!l.length) return; const rec=l.filter(m=>Date.parse(m.medido_em)>=d30);
+      const resumo=t==='pa'?(rec.length?'média dos últimos 30 dias: '+media(rec,'sistolica')+'/'+media(rec,'diastolica')+' mmHg ('+rec.length+' medida(s))':'sem medidas nos últimos 30 dias')
+        :t==='glicemia'?(rec.length?'média dos últimos 30 dias: '+media(rec,'glicemia')+' mg/dL ('+rec.length+')':'sem medidas nos últimos 30 dias'):'último: '+String(l[0].peso_kg).replace('.',',')+' kg';
+      const alertas=l.filter(m=>m.alerta&&!m.visto_em).length;
+      h+='<div style="margin-bottom:12px"><b>'+(t==='pa'?'Pressão arterial':t==='glicemia'?'Glicemia capilar':'Peso')+'</b> <span class="muted">· '+esc(resumo)+'</span>'+(alertas?' <span class="chip" style="background:#fdecec;color:#c62828">'+alertas+' alerta(s) não visto(s)</span>':'')+
+        graficoMedidas(l.slice(0,60),t)+'<div class="muted" style="font-size:12px">Últimas: '+l.slice(0,5).map(m=>esc(quandoMedida(m)+' '+textoMedida(m).replace(/^(PA|Glicemia|Peso) /,''))).join(' · ')+'</div></div>'; });
+    h+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px"><button class="btn ghost sm" id="casa-csv">Planilha das medidas (CSV)</button>'+(meds.some(m=>m.alerta&&!m.visto_em)?'<button class="btn ghost sm" id="casa-visto">Marcar alertas como vistos</button>':'')+'</div>'; }
+  if(concs.length){ const x=concs[0], it=Array.isArray(x.itens)?x.itens:[];
+    h+='<div style="border-top:1px solid var(--line);padding-top:10px"><b>Conferência de remédios</b> <span class="muted">· enviada em '+esc(dataHoraBR(x.criado_em))+(x.revisado_em?' · vista':'')+'</span>'+
+      '<table style="width:100%;margin-top:6px;font-size:13px"><tbody>'+it.map(i=>'<tr><td>'+esc(i.nome)+'</td><td style="color:'+(i.status==='igual'?'#1b6b34':'#c62828')+'">'+esc(ROT_CONC[i.status]||'sem resposta')+'</td><td class="muted">'+esc(i.obs||'')+'</td></tr>').join('')+'</tbody></table>'+
+      (x.outros?'<div style="margin-top:6px"><b>Outros remédios, chás ou suplementos:</b> '+esc(x.outros)+'</div>':'')+(x.observacao?'<div class="muted">Recado: '+esc(x.observacao)+'</div>':'')+
+      '<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn ghost sm" id="casa-conc-copiar">Copiar para o atendimento</button>'+(x.revisado_em?'':'<button class="btn ghost sm" id="casa-conc-visto">Marcar como vista</button>')+'</div></div>'; }
+  card.innerHTML=h+'</div>';
+  if($('casa-csv')) $('casa-csv').onclick=()=>baixarTexto(paraCSV([['Quando','Tipo','Sistólica','Diastólica','FC','Glicemia','Momento','Peso (kg)','Alerta','Recado'],
+    ...meds.map(m=>[dataHoraBR(m.medido_em),m.tipo==='pa'?'Pressão':m.tipo==='glicemia'?'Glicemia':'Peso',m.sistolica||'',m.diastolica||'',m.fc||'',m.glicemia||'',MOMENTO_GLI[m.momento]||'',m.peso_kg!=null?String(m.peso_kg).replace('.',','):'',m.alerta||'',m.observacao||''])]),
+    'medidas-'+normNome(p.nome).split(' ')[0]+'-'+hojeISO()+'.csv','text/csv');
+  if($('casa-visto')) $('casa-visto').onclick=async()=>{ const ids=meds.filter(m=>m.alerta&&!m.visto_em).map(m=>m.id);
+    const {error}=await sb.from('pep_medidas_paciente').update({visto_em:new Date().toISOString()}).in('id',ids); if(error){ toast('Não consegui marcar: '+error.message,true); return; } contarPedidos(); renderCardCasa(card,p); };
+  if($('casa-conc-visto')) $('casa-conc-visto').onclick=async()=>{ const {error}=await sb.from('pep_conciliacoes').update({revisado_em:new Date().toISOString()}).eq('id',concs[0].id);
+    if(error){ toast('Não consegui marcar: '+error.message,true); return; } contarPedidos(); renderCardCasa(card,p); };
+  if($('casa-conc-copiar')) $('casa-conc-copiar').onclick=()=>{ const x=concs[0], it=Array.isArray(x.itens)?x.itens:[];
+    const txt='Conferência de medicamentos pelo paciente ('+dataBRsimples(x.criado_em)+'): '+it.map(i=>i.nome+' — '+(ROT_CONC[i.status]||'sem resposta')+(i.obs?' ('+i.obs+')':'')).join('; ')+'.'+(x.outros?' Outros: '+x.outros+'.':'');
+    navigator.clipboard.writeText(txt).then(()=>toast('Copiado. Cole no Subjetivo do atendimento.')).catch(()=>toast('Não consegui copiar',true)); };
+}
 async function renderExtrasPedidos(box){
   const ext=document.createElement('div'); box.appendChild(ext);
   const hoje=hojeISO(), partes=[];
@@ -3006,6 +3255,8 @@ async function renderExtrasPedidos(box){
   const nomeLE=x=>(x.pep_pacientes&&x.pep_pacientes.nome)||x.nome||'(sem nome)', telLE=x=>formatarTel(x.telefone||(x.pep_pacientes&&x.pep_pacientes.telefone)||'');
   const combina=(e,v)=>(!e.profissional_id||e.profissional_id===v.profissional_id)&&(!e.ate||v.data<=e.ate);
   let h='';
+  if(ehClinico()&&papelAtual!=='legado') h+=await secoesPortalCasa();
+  if(!document.body.contains(ext)) return;
   if(peds!==null){
     h+='<div class="ped-sec">💊 Renovação de receita <small>'+(peds.length||'nenhum pedido')+'</small></div>';
     h+=peds.length?'<div class="card"><div class="cb" style="gap:0;padding:0">'+peds.map(x=>'<div class="ped-row"><div class="ped-q">'+esc(dataBRsimples(x.criado_em))+'<small>pelo portal</small></div>'+
@@ -3438,10 +3689,45 @@ function aplicarSessao(s){
       const cfg=$('cfg'); if(cfg){ cfg.classList.remove('hidden'); cfg.textContent='A conta '+(s.user.email||'')+' não está autorizada neste sistema.'; }
       sb.auth.signOut().catch(()=>{}); return;
     }
-    if(usuarioAtual!==s.user.id){ usuarioAtual=s.user.id; enter(s); }
+    if(usuarioAtual!==s.user.id){
+      // login em duas etapas: com celular cadastrado, a sessão só vale depois do código (aal2)
+      if(fatoresVerificados(s).length&&aalDaSessao(s)!=='aal2'){ mostrarPassoCodigo(s); return; }
+      usuarioAtual=s.user.id; enter(s); }
   }
-  else { usuarioAtual=null; pacienteSel=null; atendAtual=null; show('login'); }
+  else { usuarioAtual=null; pacienteSel=null; atendAtual=null; esconderPassoCodigo(); show('login'); }
 }
+// ---------- login em duas etapas (código de aplicativo autenticador, TOTP) ----------
+function aalDaSessao(s){ try{ const p=JSON.parse(atob(String(s.access_token).split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))); return p.aal||'aal1'; }catch(e){ return 'aal1'; } }
+const fatoresVerificados=s=>((s&&s.user&&s.user.factors)||[]).filter(f=>f.status==='verified'&&(f.factor_type||'totp')==='totp');
+let sessaoCodigo=null;
+function mostrarPassoCodigo(s){
+  usuarioAtual=null; sessaoCodigo=s; show('login');
+  $('portas').hidden=true; $('pac-card').hidden=true; $('marcar-card').hidden=true; $('login-card').hidden=false;
+  $('li-passo-senha').hidden=true; $('li-mfa').hidden=false; $('li-mfa-msg').hidden=true; $('li-mfa-cod').value='';
+  setTimeout(()=>{ try{ $('li-mfa-cod').focus(); }catch(e){} },40);
+}
+function esconderPassoCodigo(){ sessaoCodigo=null; if($('li-mfa')){ $('li-mfa').hidden=true; $('li-passo-senha').hidden=false; } }
+// confere o código contra cada celular cadastrado (quem tem dois aparelhos pode usar qualquer um)
+async function verificarCodigoMFA(s,cod){
+  let ultimo=null;
+  for(const f of fatoresVerificados(s)){
+    try{ const {error}=await sb.auth.mfa.challengeAndVerify({factorId:f.id,code:cod}); if(!error) return null; ultimo=error; }catch(e){ ultimo=e; } }
+  return ultimo||new Error('sem fator'); }
+const msgErroCodigo=e=>(/fetch|network/i.test((e&&e.message)||'')||navigator.onLine===false)?'Sem conexão — confirmar o código exige internet.'
+  :/rate|too many/i.test((e&&e.message)||'')?'Muitas tentativas. Espere um minuto e tente de novo.':'Código errado ou vencido. Confira o relógio do celular e digite o código atual.';
+$('li-mfa-cod').addEventListener('input',e=>{ e.target.value=e.target.value.replace(/\D/g,'').slice(0,6); });
+$('li-mfa-cod').addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); $('li-mfa-ok').click(); } });
+$('li-mfa-ok').onclick=async()=>{
+  const cod=$('li-mfa-cod').value, b=$('li-mfa-ok'), m=$('li-mfa-msg'); m.hidden=true;
+  if(cod.length!==6){ m.textContent='O código tem 6 números.'; m.hidden=false; return; }
+  if(!sessaoCodigo){ esconderPassoCodigo(); return; }
+  b.disabled=true;
+  const err=await verificarCodigoMFA(sessaoCodigo,cod); b.disabled=false;
+  if(err){ m.textContent=msgErroCodigo(err); m.hidden=false; $('li-mfa-cod').select(); return; }
+  // a biblioteca avisa a troca de sessão (aal2) e aplicarSessao entra no sistema; por garantia, confere aqui também
+  try{ const {data}=await sb.auth.getSession(); if(data&&data.session&&aalDaSessao(data.session)==='aal2'){ esconderPassoCodigo(); aplicarSessao(data.session); } }catch(e){}
+};
+$('li-mfa-sair').onclick=async()=>{ try{ await sb.auth.signOut(); }catch(e){} esconderPassoCodigo(); aplicarSessao(null); };
 // URL para onde o Google volta após o login (precisa estar nas Redirect URLs do Supabase)
 const urlRetorno=()=> location.origin+location.pathname;
 async function entrarComGoogle(){
@@ -3627,6 +3913,7 @@ $('btn-agconsultas').onclick=()=>abrirTela('agconsultas');
 $('btn-pedidos').onclick=()=>abrirTela('pedidos');
 $('btn-equipe').onclick=()=>abrirTela('equipe');
 $('btn-recibos').onclick=()=>abrirTela('recibos');
+$('btn-exames').onclick=()=>abrirTela('exames');
 $('btn-agonline').onclick=()=>abrirTela('agonline');
 $('btn-agenda').onclick=()=>abrirTela('agenda');
 $('btn-painel').onclick=()=>abrirTela('painel');
@@ -3886,7 +4173,8 @@ function renderMain(){
   if(!pacienteSel&&tela==='seguranca') return renderSeguranca(c);
   if(!pacienteSel&&tela==='equipe') return renderEquipe(c);
   if(!pacienteSel&&tela==='recibos') return renderRecibos(c);
-  if(papelAtual==='secretaria'&&!pacienteSel&&['agenda','busca','painel','backup'].includes(tela)){ tela=null; }
+  if(!pacienteSel&&tela==='exames') return renderExamesPendentes(c);
+  if(papelAtual==='secretaria'&&!pacienteSel&&['agenda','busca','painel','backup','exames'].includes(tela)){ tela=null; }
   if(!pacienteSel){ if(typeof renderHome==='function') return renderHome(c); c.appendChild(el('div','empty','Selecione um paciente na lista, ou clique em <b>+ Novo paciente</b>.')); return; }
   if(atendAtual){ (atendAtual.id && !atendAtual.editando)?renderAtendimentoSalvo(c):renderAtendimento(c); return; }
   renderFichaPaciente(c);
@@ -3913,6 +4201,7 @@ async function renderFichaPaciente(c){
 
   const cardPend=el('div','card'); cardPend.style.marginBottom='16px'; cardPend.id='card-pend'; c.appendChild(cardPend); renderPendencias(cardPend);
   const cardPortal=el('div','card'); cardPortal.style.marginBottom='16px'; cardPortal.id='card-portal'; c.appendChild(cardPortal); renderCardPortal(cardPortal,p).catch(()=>{ cardPortal.remove(); });
+  const cardCasa=el('div','card'); cardCasa.style.marginBottom='16px'; cardCasa.id='card-casa'; c.appendChild(cardCasa); renderCardCasa(cardCasa,p).catch(()=>{ cardCasa.remove(); });
 
   // resumo: problemas e alergias
   const res=el('div','resumo');
@@ -5014,7 +5303,7 @@ const GRUPOS_SIGTAP=[
   ['0209','Endoscopia',9],['0210','Radiologia intervencionista',10],
   ['0211','Métodos diagnósticos em especialidades',11],['0212','Hemoterapia e genética',12]
 ];
-const VERSAO='2026-12-11.1 · receitas e lista de espera';
+const VERSAO='2026-12-16.1 · etapa 5: login em duas etapas, Receita Saúde, IVCF-20, medidas de casa';
 const rotuloTabela=co=>String(co||'').length===10?'SIGTAP':'TUSS';
 function grupoDe(co){
   const c=String(co||''), pre=c.slice(0,4), p2=c.slice(0,2);
@@ -5217,7 +5506,7 @@ function renderAtendimento(c){
     '<rect x="64" y="12" width="20" height="20" rx="6"/><rect x="12" y="64" width="20" height="20" rx="6"/><rect x="64" y="64" width="20" height="20" rx="6"/></g></svg>'+
     '<span>Calc<b>Med</b></span><span class="cm-seta">▾</span>');
   bCalc.title='Abrir o CalcMed com os dados desta consulta'; bCalc.onclick=ev=>{ ev.stopPropagation(); menuCalcMed(bCalc); }; head.appendChild(bCalc);
-  const bEsc=el('button','btn ghost','Escalas'); bEsc.title='Escalas geriátricas (MEEM, GDS-15, Katz, Lawton, TUG, marcha)';
+  const bEsc=el('button','btn ghost','Escalas'); bEsc.title='Escalas geriátricas (MEEM, GDS-15, Katz, Lawton, TUG, marcha, IVCF-20, fragilidade)';
   bEsc.onclick=()=>abrirEscala(atendAtual&&atendAtual.id||null,false); head.appendChild(bEsc);
   const bMod=el('button','btn ghost','Modelos de texto'); bMod.onclick=abrirModelos; head.appendChild(bMod);
   const bProto=el('button','btn ghost','Protocolos'); bProto.title='Condutas por condição que preenchem o Plano'; bProto.onclick=abrirProtocolos; head.appendChild(bProto);
@@ -6155,6 +6444,12 @@ async function renderPendencias(card){
   if(!pacienteSel||pacienteSel.id!==id||!card.isConnected) return;
   const anos=anosPaciente(), fem=p.sexo?sexoFem(p):null;
   const lista=f?pendenciasClinicas(f,rasts,anos,fem):[];
+  try{ const desde=isoLocal(new Date(Date.now()-365*86400000)), its=await carregarExamesPedidos(desde,id);
+    if(!pacienteSel||pacienteSel.id!==id||!card.isConnected) return;
+    const porSol={}; its.forEach(i=>{ (porSol[i.sol]=porSol[i.sol]||[]).push(i); });
+    Object.values(porSol).forEach(g=>{ const sem=g.filter(i=>!i.status), rev=g.filter(i=>i.status==='chegou'), d=g[0].data, dias=Math.round((Date.now()-Date.parse(d+'T12:00:00'))/86400000);
+      if(sem.length&&dias>=30) lista.push({grau:'medio',txt:'Exame(s) pedido(s) em '+dataBRsimples(d)+' sem resultado: '+sem.map(i=>i.nome).slice(0,4).join(', ')+(sem.length>4?' e mais '+(sem.length-4):'')});
+      if(rev.length) lista.push({grau:'medio',txt:'Resultado chegou e falta revisar: '+rev.map(i=>i.nome).slice(0,4).join(', ')+' (pedido de '+dataBRsimples(d)+')'}); }); }catch(e){}
   const box=card.querySelector('#pend-corpo'); if(!box) return;
   if(!lista.length){ box.innerHTML='<div class="muted">Sem pendências no momento. 👍</div>'; return; }
   const ord=lista.filter(x=>x.grau==='alto').concat(lista.filter(x=>x.grau!=='alto'));
@@ -6588,6 +6883,8 @@ function renderAnexos(card,opc){
 }
 
 // ---------- escalas e testes de avaliação geriátrica ----------
+function idadeAnos(d){ const m=/^(\d{4})-(\d{2})-(\d{2})/.exec(d||''); if(!m) return null; const n=new Date(); let a=n.getFullYear()-(+m[1]);
+  if(n.getMonth()+1<+m[2]||(n.getMonth()+1===+m[2]&&n.getDate()<+m[3])) a--; return a; }
 const ESCALAS={
   meem:{nome:'Mini-Exame do Estado Mental (MEEM)', sigla:'MEEM', max:30, tipo:'secoes', dir:'maior', escolaridade:true, casas:0, unidade:'pontos',
     ajuda:'Marque os pontos obtidos em cada seção (total de 30). A nota de corte depende da escolaridade.',
@@ -6622,7 +6919,44 @@ const ESCALAS={
   tug:{nome:'Timed Up and Go (TUG)', sigla:'TUG', tipo:'numero', unidade:'s', dir:'menor', refMax:12, casas:1,
     ajuda:'Tempo (segundos) para levantar da cadeira com apoio de braços, andar 3 metros, voltar e sentar. Calçado habitual; pode usar bengala.'},
   marcha:{nome:'Velocidade de marcha', sigla:'Marcha', tipo:'numero', unidade:'m/s', dir:'maior', refMin:0.8, casas:2,
-    ajuda:'Velocidade usual (não máxima) em 4 metros: distância ÷ tempo. Ex.: 4 m em 5 s = 0,80 m/s.'}
+    ajuda:'Velocidade usual (não máxima) em 4 metros: distância ÷ tempo. Ex.: 4 m em 5 s = 0,80 m/s.'},
+  ivcf20:{nome:'IVCF-20 — Índice de Vulnerabilidade Clínico-Funcional', sigla:'IVCF-20', max:40, tipo:'escolha', dir:'menor', refMax:6, casas:0, unidade:'pontos',
+    ajuda:'Para pessoas com 60 anos ou mais. Pergunte ao paciente (ou ao acompanhante, se ele não conseguir responder). As atividades instrumentais (compras, dinheiro, casa) somam no máximo 4 pontos.',
+    tetos:{aivd:4},
+    itens:[
+      {g:'Idade', t:'Idade', op:[['60 a 74',0],['75 a 84',1],['85 ou mais',3]], idade:true},
+      {g:'Autopercepção da saúde', t:'Comparando com outras pessoas da mesma idade, a saúde está…', op:[['Excelente, muito boa ou boa',0],['Regular ou ruim',1]]},
+      {g:'Atividades do dia a dia', t:'Por causa da saúde ou condição física, deixou de fazer compras?', op:[['Não',0],['Sim',4]], grupo:'aivd'},
+      {t:'…deixou de controlar o próprio dinheiro, os gastos ou pagar as contas?', op:[['Não',0],['Sim',4]], grupo:'aivd'},
+      {t:'…deixou de fazer pequenos trabalhos domésticos (lavar louça, arrumar a casa, limpeza leve)?', op:[['Não',0],['Sim',4]], grupo:'aivd'},
+      {t:'…deixou de tomar banho sozinho(a)?', op:[['Não',0],['Sim',6]]},
+      {g:'Cognição', t:'Algum familiar ou amigo comentou que está ficando esquecido(a)?', op:[['Não',0],['Sim',1]]},
+      {t:'Esse esquecimento está piorando nos últimos meses?', op:[['Não',0],['Sim',1]]},
+      {t:'Esse esquecimento atrapalha alguma atividade do dia a dia?', op:[['Não',0],['Sim',2]]},
+      {g:'Humor', t:'No último mês, ficou com desânimo, tristeza ou desesperança?', op:[['Não',0],['Sim',2]]},
+      {t:'No último mês, perdeu o interesse ou o prazer em atividades que antes gostava?', op:[['Não',0],['Sim',2]]},
+      {g:'Mobilidade', t:'Consegue elevar os braços acima do nível do ombro?', op:[['Sim',0],['Não',1]]},
+      {t:'Consegue manusear ou segurar pequenos objetos?', op:[['Sim',0],['Não',1]]},
+      {t:'Tem alguma destas: perda de peso sem querer (> 4,5 kg ou > 5% no último ano, 6 kg em 6 meses ou 3 kg em 3 meses), IMC < 22, panturrilha < 31 cm ou mais de 5 s para andar 4 m?', op:[['Não',0],['Sim',2]]},
+      {t:'Tem dificuldade para caminhar que atrapalha alguma atividade do dia a dia?', op:[['Não',0],['Sim',2]]},
+      {t:'Teve duas ou mais quedas no último ano?', op:[['Não',0],['Sim',2]]},
+      {t:'Perde urina ou fezes sem querer em algum momento?', op:[['Não',0],['Sim',2]]},
+      {g:'Comunicação', t:'Tem problema de visão que atrapalha alguma atividade do dia a dia? (pode usar óculos ou lentes)', op:[['Não',0],['Sim',2]]},
+      {t:'Tem problema de audição que atrapalha alguma atividade do dia a dia? (pode usar aparelho)', op:[['Não',0],['Sim',2]]},
+      {g:'Comorbidades', t:'Tem 5 ou mais doenças crônicas, usa 5 ou mais remédios diferentes todo dia, ou esteve internado(a) nos últimos 6 meses?', op:[['Não',0],['Sim',4]]}
+    ]},
+  cfs:{nome:'Escala Clínica de Fragilidade (CFS)', sigla:'CFS', max:9, min:1, tipo:'escolha', lista:true, dir:'menor', refMax:3, casas:0, unidade:'',
+    ajuda:'Escolha o nível que melhor descreve como a pessoa estava nas últimas 2 semanas (não durante uma doença aguda).',
+    itens:[{t:'Nível', op:[
+      ['Muito em forma — ativa, com energia e motivada; faz exercício com regularidade',1],
+      ['Em forma — sem doença ativa, mas menos em forma que o nível 1; exercício às vezes',2],
+      ['Bem controlada — problemas de saúde controlados; pouco ativa além de caminhar',3],
+      ['Vulnerável — ainda independente, mas os sintomas limitam as atividades; anda mais devagar ou se cansa',4],
+      ['Fragilidade leve — precisa de ajuda em atividades instrumentais (compras, finanças, transporte, tarefas pesadas)',5],
+      ['Fragilidade moderada — precisa de ajuda dentro e fora de casa; dificuldade com escadas e banho',6],
+      ['Fragilidade grave — depende de outros para o cuidado pessoal, mas estável',7],
+      ['Fragilidade muito grave — totalmente dependente, aproximando-se do fim da vida',8],
+      ['Doente terminal — expectativa de vida < 6 meses, sem outra fragilidade evidente',9]]}]}
 };
 const MEEM_CORTE={analf:20,'1-4':25,'5-8':26.5,'9-11':28,'12+':29};
 const MEEM_ESCOL=[['analf','Analfabeto'],['1-4','1 a 4 anos'],['5-8','5 a 8 anos'],['9-11','9 a 11 anos'],['12+','> 11 anos']];
@@ -6654,6 +6988,18 @@ function interpretarEscala(tipo,escore,extra){
     if(escore<20) return {texto:'10–20 s: ≥ 12 s sugere risco aumentado de quedas; avalie marcha e equilíbrio.',alterado:escore>=12};
     return {texto:'≥ 20 s: mobilidade acentuadamente reduzida, alto risco de quedas e de dependência.',alterado:true};
   }
+  if(tipo==='ivcf20'){
+    if(escore<=6) return {texto:'0–6: baixa vulnerabilidade (idoso robusto). Reavaliar uma vez por ano.',alterado:false};
+    if(escore<=14) return {texto:'7–14: vulnerabilidade moderada (risco de fragilização). Avaliação geriátrica ampla; reavaliar a cada 6 meses.',alterado:true};
+    return {texto:'15 ou mais: alta vulnerabilidade (idoso frágil). Avaliação geriátrica ampla e plano de cuidados; reavaliar a cada 6 meses.',alterado:true};
+  }
+  if(tipo==='cfs'){
+    const n=Math.round(escore); if(!n) return {texto:'',alterado:false};
+    const op=ESCALAS.cfs.itens[0].op[n-1]; const nome=op?op[0].split(' — ')[0]:'';
+    if(n<=3) return {texto:'Nível '+n+': '+nome+' — não frágil.',alterado:false};
+    if(n===4) return {texto:'Nível 4: '+nome+' — pré-fragilidade.',alterado:true};
+    return {texto:'Nível '+n+': '+nome+'.',alterado:true};
+  }
   if(tipo==='marcha'){
     if(escore>=1.0) return {texto:'≥ 1,0 m/s: boa velocidade de marcha.',alterado:false};
     if(escore>=0.8) return {texto:'0,80–0,99 m/s: limítrofe.',alterado:false};
@@ -6668,6 +7014,13 @@ function calcularEscala(tipo,respostas){
   if(d.tipo==='sn') return d.itens.reduce((a,it,i)=>a+((respostas[i]&&respostas[i]===it[1])?1:0),0);
   if(d.tipo==='opcoes') return d.itens.reduce((a,_,i)=>a+(respostas[i]!=null&&respostas[i]!==''?Number(respostas[i]):0),0);
   if(d.tipo==='numero') return Number(respostas[0]);
+  if(d.tipo==='escolha'){
+    const porGrupo={}; let t=0;
+    d.itens.forEach((it,i)=>{ const k=respostas[i]; if(k==null||k==='') return; const o=it.op[+k]; if(!o) return;
+      if(it.grupo) porGrupo[it.grupo]=(porGrupo[it.grupo]||0)+o[1]; else t+=o[1]; });
+    Object.entries(porGrupo).forEach(([g,v])=>{ t+=(d.tetos&&d.tetos[g]!=null)?Math.min(v,d.tetos[g]):v; });
+    return t;
+  }
   return 0;
 }
 
@@ -6701,12 +7054,23 @@ function escolherEscala(tipo){
   else if(d.tipo==='opcoes')
     corpo.innerHTML=d.itens.map((it,i)=>'<div class="es-item"><span class="es-q">'+esc(it)+'</span>'+
       '<select class="f" data-i="'+i+'"><option value="">—</option>'+d.op.map(o=>'<option value="'+o[1]+'">'+esc(o[0])+'</option>').join('')+'</select></div>').join('');
+  else if(d.tipo==='escolha'&&d.lista)
+    corpo.innerHTML='<div class="es-lista" data-i="0">'+d.itens[0].op.map((o,k)=>{ const p=o[0].split(' — ');
+      return '<button type="button" data-k="'+k+'"><b>'+o[1]+'</b>'+esc(p[0])+(p[1]?'<small>'+esc(p[1])+'</small>':'')+'</button>'; }).join('')+'</div>';
+  else if(d.tipo==='escolha')
+    corpo.innerHTML=d.itens.map((it,i)=>(it.g?'<div class="es-grupo">'+esc(it.g)+'</div>':'')+'<div class="es-item es-esc"><span class="es-q">'+(i+1)+'. '+esc(it.t)+'</span>'+
+      '<span class="es-sn" data-i="'+i+'">'+it.op.map((o,k)=>'<button type="button" data-k="'+k+'">'+esc(o[0])+(o[1]?' <small style="opacity:.7">('+o[1]+')</small>':'')+'</button>').join('')+'</span></div>').join('');
   else if(d.tipo==='numero')
     corpo.innerHTML='<div class="field"><label>'+esc(d.sigla)+' ('+d.unidade+')</label>'+
       '<input type="number" min="0" step="'+(d.casas===2?'0.01':'0.1')+'" class="f" data-i="0" style="max-width:180px" placeholder="0"></div>';
   corpo.querySelectorAll('input,select').forEach(e=>{ e.addEventListener('input',recalcEscala); e.addEventListener('change',recalcEscala); });
-  corpo.querySelectorAll('.es-sn button').forEach(b=>b.onclick=()=>{
+  corpo.querySelectorAll('.es-sn button,.es-lista button').forEach(b=>b.onclick=()=>{
     b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b)); recalcEscala(); });
+  // IVCF-20: a faixa de idade já vem marcada pelo cadastro
+  if(d.tipo==='escolha') d.itens.forEach((it,i)=>{ if(!it.idade||!pacienteSel) return;
+    const a=idadeAnos(pacienteSel.data_nascimento); if(a==null) return;
+    if(a<60){ $('es-ajuda').textContent=(d.ajuda||'')+' Atenção: pelo cadastro, o paciente tem '+a+' anos.'; return; }
+    const k=a>=85?2:a>=75?1:0; const b=corpo.querySelector('.es-sn[data-i="'+i+'"] button[data-k="'+k+'"]'); if(b) b.classList.add('on'); });
   recalcEscala();
 }
 function lerRespostasEscala(){
@@ -6716,6 +7080,7 @@ function lerRespostasEscala(){
   else if(d.tipo==='sn') corpo.querySelectorAll('.es-sn').forEach((sn,i)=>{ const on=sn.querySelector('button.on'); if(on) r[i]=on.dataset.v; });
   else if(d.tipo==='opcoes') corpo.querySelectorAll('select[data-i]').forEach(sel=>{ if(sel.value!=='') r[+sel.dataset.i]=sel.value; });
   else if(d.tipo==='numero'){ const inp=corpo.querySelector('input[data-i="0"]'); if(inp&&inp.value!=='') r[0]=+inp.value; }
+  else if(d.tipo==='escolha') corpo.querySelectorAll('[data-i]').forEach(g=>{ const on=g.querySelector('button.on'); if(on) r[+g.dataset.i]=on.dataset.k; });
   return r;
 }
 function escalaCompleta(d,r){
@@ -6723,6 +7088,7 @@ function escalaCompleta(d,r){
   if(d.tipo==='sn') return d.itens.every((_,i)=>r[i]!=null);
   if(d.tipo==='opcoes') return d.itens.every((_,i)=>r[i]!=null);
   if(d.tipo==='numero') return r[0]!=null&&r[0]>0;
+  if(d.tipo==='escolha') return d.itens.every((_,i)=>r[i]!=null);
   return false;
 }
 let esResp={};
@@ -6764,7 +7130,7 @@ async function renderEscalasFicha(card){
   if(!card.isConnected) return;
   if(error){ box.innerHTML='<div class="muted">Não consegui carregar: '+esc(error.message)+'</div>'; return; }
   const regs=data||[];
-  if(!regs.length){ box.innerHTML='<div class="muted">Nenhuma escala aplicada. Use "Aplicar escala" — MEEM, depressão (GDS-15), funcionalidade (Katz/Lawton), mobilidade (TUG, marcha).</div>'; return; }
+  if(!regs.length){ box.innerHTML='<div class="muted">Nenhuma escala aplicada. Use "Aplicar escala" — MEEM, depressão (GDS-15), funcionalidade (Katz/Lawton), mobilidade (TUG, marcha), fragilidade (IVCF-20, CFS).</div>'; return; }
   const porTipo=new Map(); regs.forEach(r=>{ if(!porTipo.has(r.tipo)) porTipo.set(r.tipo,[]); porTipo.get(r.tipo).push(r); });
   const ordem=Object.keys(ESCALAS);
   box.innerHTML='<div class="esc-grid">'+[...porTipo.entries()].sort((a,b)=>ordem.indexOf(a[0])-ordem.indexOf(b[0])).map(([tipo,lista])=>{
@@ -6803,7 +7169,7 @@ function iniciarBloqueio(){
 function bloquear(){
   if(bloqueado||!emailAtual||$('view-app').classList.contains('hidden')) return;
   bloqueado=true; clearTimeout(bloqTimer);
-  $('lock-msg').hidden=true; $('lock-pass').value='';
+  $('lock-msg').hidden=true; $('lock-pass').value=''; lockSessao=null; $('lock-mfa-area').hidden=true; $('lock-cod').value='';
   const oauth=authProvider&&authProvider!=='email';
   // conta Google não tem senha: o desbloqueio refaz o login pelo Google
   $('lock-senha-area').classList.toggle('hidden',oauth);
@@ -6816,22 +7182,92 @@ async function desbloquear(){
   const senha=$('lock-pass').value; if(!senha) return;
   const btn=$('lock-ok'), msg=$('lock-msg'); btn.disabled=true; msg.hidden=true;
   try{
-    const {error}=await sb.auth.signInWithPassword({email:emailAtual,password:senha});
+    const {data:dl,error}=await sb.auth.signInWithPassword({email:emailAtual,password:senha});
     if(error){ msg.textContent=(/fetch|network/i.test(error.message||'')||navigator.onLine===false)
         ?'Sem conexão — desbloquear exige internet.':'Senha incorreta.'; msg.hidden=false; btn.disabled=false; return; }
-    bloqueado=false; $('lock-pass').value=''; $('lock-screen').classList.add('hidden'); btn.disabled=false; resetarBloqueio();
+    // com login em duas etapas, a senha sozinha não basta: pede o código do autenticador
+    if(dl&&dl.session&&fatoresVerificados(dl.session).length&&aalDaSessao(dl.session)!=='aal2'){
+      lockSessao=dl.session; $('lock-senha-area').classList.add('hidden'); $('lock-mfa-area').hidden=false; $('lock-cod').value='';
+      $('lock-sub').textContent='Agora digite o código de 6 números do aplicativo autenticador.'; btn.disabled=false; setTimeout(()=>{ try{ $('lock-cod').focus(); }catch(e){} },40); return; }
+    fecharBloqueio(); btn.disabled=false; return;
   }catch(e){ msg.textContent='Não consegui verificar agora.'; msg.hidden=false; btn.disabled=false; }
 }
+let lockSessao=null;
+function fecharBloqueio(){ bloqueado=false; lockSessao=null; $('lock-pass').value=''; $('lock-cod').value=''; $('lock-mfa-area').hidden=true; $('lock-senha-area').classList.remove('hidden'); $('lock-screen').classList.add('hidden'); resetarBloqueio(); }
+async function desbloquearCodigo(){
+  const cod=$('lock-cod').value.replace(/\D/g,''), btn=$('lock-ok'), msg=$('lock-msg'); msg.hidden=true;
+  if(cod.length!==6){ msg.textContent='O código tem 6 números.'; msg.hidden=false; return; }
+  btn.disabled=true; const err=await verificarCodigoMFA(lockSessao,cod); btn.disabled=false;
+  if(err){ msg.textContent=msgErroCodigo(err); msg.hidden=false; return; }
+  fecharBloqueio();
+}
 if($('lock-ok')){
-  $('lock-ok').onclick=desbloquear;
+  $('lock-ok').onclick=()=>lockSessao?desbloquearCodigo():desbloquear();
+  $('lock-cod').addEventListener('keydown',e=>{ if(e.key==='Enter') desbloquearCodigo(); });
   $('lock-pass').addEventListener('keydown',e=>{ if(e.key==='Enter') desbloquear(); });
-  $('lock-sair').onclick=async()=>{ try{ await sb.auth.signOut(); }catch(e){} limparAssinatura(); limparTodosRascunhos(); bloqueado=false; $('lock-screen').classList.add('hidden'); aplicarSessao(null); };
+  $('lock-sair').onclick=async()=>{ try{ await sb.auth.signOut(); }catch(e){} limparAssinatura(); limparTodosRascunhos(); fecharBloqueio(); clearTimeout(bloqTimer); aplicarSessao(null); };
   $('lock-google').onclick=async()=>{
     // refaz o login pedindo a conta de novo — assim a tela protege mesmo numa máquina compartilhada
     try{ const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:urlRetorno(),queryParams:{prompt:'select_account'}}});
       if(error){ $('lock-msg').textContent=error.message; $('lock-msg').hidden=false; } }
     catch(e){ $('lock-msg').textContent='Não consegui abrir o login do Google.'; $('lock-msg').hidden=false; }
   };
+}
+
+// cadastro do celular para o login em duas etapas (cada pessoa da equipe cuida do seu)
+async function desenharMFA(){
+  const box=$('sg-mfa'); if(!box) return;
+  const intro='<div class="muted" style="margin-bottom:10px;line-height:1.5">Além da senha (ou do Google), o sistema pede um código de 6 números que muda a cada 30 segundos, gerado por um aplicativo no seu celular '+
+    '(Google Authenticator, Microsoft Authenticator, 1Password ou outro). Mesmo que alguém descubra a sua senha, não entra sem o celular.</div>';
+  let todos=[], verif=[];
+  try{ const {data,error}=await sb.auth.mfa.listFactors(); if(error) throw error; todos=(data&&data.all)||[]; verif=((data&&data.totp)||[]).filter(f=>f.status==='verified'); }
+  catch(e){ if($('sg-mfa')) box.innerHTML='<h3>Login em duas etapas</h3><div class="muted">Não consegui consultar agora'+(navigator.onLine===false?' (sem internet)':'')+'.</div>'; return; }
+  if(!$('sg-mfa')) return;
+  if(verif.length){
+    box.innerHTML='<h3>Login em duas etapas <span class="badge ok" style="font-size:11px;vertical-align:middle;background:#e3f4e8;color:#1b6b34;padding:2px 8px;border-radius:10px">ligado</span></h3>'+intro+
+      '<div style="margin-bottom:10px">'+verif.map(f=>'<div style="display:flex;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)"><span style="flex:1">📱 '+esc(f.friendly_name||'Celular')+
+        ' <span class="muted" style="font-size:12px">· cadastrado em '+esc(dataBRsimples(String(f.created_at||'').slice(0,10)))+'</span></span><button class="btn ghost sm" data-mfax="'+esc(f.id)+'" style="color:#c62828">Remover</button></div>').join('')+'</div>'+
+      '<button class="btn ghost sm" id="mfa-add" type="button">Cadastrar outro celular</button>'+
+      '<div class="avso outro" style="margin-top:10px">Se perder o único celular cadastrado, você não consegue entrar. Por isso vale cadastrar um segundo aparelho. '+
+      'Em último caso, o fator pode ser removido no painel do Supabase (Authentication → Users → sua conta).</div>';
+    $('mfa-add').onclick=()=>cadastrarMFA(todos);
+    box.querySelectorAll('[data-mfax]').forEach(b=>b.onclick=async()=>{
+      const ult=verif.length===1;
+      if(!confirm(ult?'Remover o único celular cadastrado desliga o login em duas etapas. Continuar?':'Remover este celular? Ele deixa de gerar códigos válidos.')) return;
+      b.disabled=true;
+      const {error}=await sb.auth.mfa.unenroll({factorId:b.dataset.mfax});
+      if(error){ b.disabled=false; toast('Não consegui remover: '+error.message,true); return; }
+      try{ await sb.auth.refreshSession(); }catch(e){}
+      toast(ult?'Login em duas etapas desligado':'Celular removido'); desenharMFA(); });
+  } else {
+    box.innerHTML='<h3>Login em duas etapas <span class="muted" style="font-size:12px;font-weight:500">· desligado</span></h3>'+intro+
+      '<button class="btn primary sm" id="mfa-add" type="button">Ligar o login em duas etapas</button>';
+    $('mfa-add').onclick=()=>cadastrarMFA(todos);
+  }
+}
+async function cadastrarMFA(todos){
+  const box=$('sg-mfa'); if(!box) return;
+  // cadastro começado e não terminado fica pendurado: limpa antes de começar outro
+  for(const f of (todos||[]).filter(f=>f.status!=='verified')){ try{ await sb.auth.mfa.unenroll({factorId:f.id}); }catch(e){} }
+  const nome='Celular '+new Date().toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+  const {data,error}=await sb.auth.mfa.enroll({factorType:'totp',friendlyName:nome});
+  if(error||!data){ toast('Não consegui começar o cadastro: '+((error&&error.message)||''),true); return; }
+  const qr=(data.totp&&data.totp.qr_code)||'', seg=(data.totp&&data.totp.secret)||'';
+  box.innerHTML='<h3>Cadastrar o celular</h3>'+
+    '<ol style="line-height:1.6;padding-left:20px;margin:0 0 10px"><li>No celular, abra o aplicativo autenticador e toque em adicionar (+).</li><li>Leia o QR code abaixo com a câmera do aplicativo.</li><li>Digite aqui o código de 6 números que aparecer.</li></ol>'+
+    (qr?'<div style="text-align:center;margin:8px 0"><img src="'+esc(qr)+'" alt="QR code para o aplicativo autenticador" style="width:200px;height:200px;background:#fff;padding:8px;border-radius:8px"></div>':'')+
+    '<div class="muted" style="font-size:12px;text-align:center;margin-bottom:10px">Sem câmera? Digite esta chave no aplicativo: <code id="mfa-seg" style="user-select:all;word-break:break-all">'+esc(seg)+'</code></div>'+
+    '<div class="field" style="max-width:220px;margin:0 auto"><label>Código do aplicativo</label><input id="mfa-cod" class="f" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" style="font-size:22px;letter-spacing:.25em;text-align:center"></div>'+
+    '<div style="display:flex;gap:8px;justify-content:center;margin-top:10px"><button class="btn ghost sm" id="mfa-canc" type="button">Cancelar</button><button class="btn primary sm" id="mfa-ok" type="button">Confirmar</button></div>';
+  $('mfa-cod').addEventListener('input',e=>{ e.target.value=e.target.value.replace(/\D/g,'').slice(0,6); });
+  $('mfa-cod').addEventListener('keydown',e=>{ if(e.key==='Enter') $('mfa-ok').click(); });
+  setTimeout(()=>{ try{ $('mfa-cod').focus(); }catch(e){} },40);
+  $('mfa-canc').onclick=async()=>{ try{ await sb.auth.mfa.unenroll({factorId:data.id}); }catch(e){} desenharMFA(); };
+  $('mfa-ok').onclick=async()=>{ const cod=$('mfa-cod').value; if(cod.length!==6){ toast('O código tem 6 números',true); return; }
+    $('mfa-ok').disabled=true;
+    const {error:e2}=await sb.auth.mfa.challengeAndVerify({factorId:data.id,code:cod});
+    if(e2){ $('mfa-ok').disabled=false; toast(msgErroCodigo(e2),true); return; }
+    toast('Pronto! A partir de agora o sistema pede o código ao entrar.'); desenharMFA(); };
 }
 
 const ACAO_ROT={login:'Entrou no sistema',prontuario:'Abriu prontuário',backup:'Exportou backup',documento:'Gerou documento',
@@ -6846,6 +7282,7 @@ async function renderSeguranca(c){
     [['0','Desligado'],['5','5 minutos'],['10','10 minutos'],['15','15 minutos'],['30','30 minutos']].map(o=>'<option value="'+o[0]+'"'+(String(m)===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+
     '</select> <button class="btn ghost sm" id="sg-testar" type="button" style="margin-left:8px">Bloquear agora</button>'+
     '<div class="muted" style="margin-top:8px;font-size:12px">A escolha vale só neste aparelho.</div></div>'+
+    '<div class="bk-box" id="sg-mfa"><h3>Login em duas etapas</h3><div class="muted">Carregando…</div></div>'+
     (papelAtual==='secretaria'?'':'<div class="bk-box"><h3>Registro de acessos'+(papelAtual==='mestre'?' <span class="muted" style="font-size:12px;font-weight:500">· de toda a equipe</span>':'')+'</h3>'+
     (segurancaOK?'<div class="muted" style="margin-bottom:10px;line-height:1.5">Quem abriu cada prontuário, quando entrou e quando exportou backup. Não pode ser editado nem apagado pelo sistema.</div>'+
        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"><button class="btn ghost sm" id="sg-atual" type="button">Atualizar</button><button class="btn ghost sm" id="sg-csv" type="button">Exportar (CSV)</button></div>'+
@@ -6854,6 +7291,7 @@ async function renderSeguranca(c){
     '</div>');
   $('sg-bloq').onchange=()=>{ try{ localStorage.setItem('pep_bloqueio_min',$('sg-bloq').value); }catch(e){} resetarBloqueio(); toast('Preferência de bloqueio salva'); };
   $('sg-testar').onclick=()=>bloquear();
+  desenharMFA();
   if(!segurancaOK||papelAtual==='secretaria') return;
   let linhas=[], quem={}, filtroQuem='';
   // mestre: nomes da equipe para a coluna "Quem" e o filtro por pessoa

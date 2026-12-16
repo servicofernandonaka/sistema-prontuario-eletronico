@@ -69,4 +69,20 @@ Deno.serve((req) => handle(req, {
     if (!r.ok) { console.error("e-mail recusado", r.status); return "falhou"; }
     return "ok";
   },
+  // telemonitoramento e conferência de remédios
+  medidasDoPaciente: async (pac, desde) => { const { data, error } = await admin.from("pep_medidas_paciente").select("id,tipo,sistolica,diastolica,fc,glicemia,momento,peso_kg,medido_em,observacao,alerta,criado_em")
+    .eq("paciente_id", pac).gte("medido_em", desde).order("medido_em", { ascending: false }).limit(500); if (error) throw error; return data ?? []; },
+  contarMedidas: async (pac, desde) => (await admin.from("pep_medidas_paciente").select("id", { count: "exact", head: true }).eq("paciente_id", pac).gte("criado_em", desde)).count ?? 0,
+  inserirMedida: async (row) => { const { error } = await admin.from("pep_medidas_paciente").insert(row); if (error) throw error; },
+  remediosContinuos: async (pac, desde) => {
+    const at = await admin.from("pep_atendimentos").select("id").eq("paciente_id", pac).limit(500); if (at.error) throw at.error;
+    const ids = (at.data ?? []).map((x: any) => x.id); if (!ids.length) return [];
+    const pr = await admin.from("pep_prescricoes").select("id,data_prescricao").in("atendimento_id", ids).gte("data_prescricao", desde).limit(500); if (pr.error) throw pr.error;
+    const datas: Record<string, string> = {}; (pr.data ?? []).forEach((x: any) => { datas[x.id] = String(x.data_prescricao || ""); });
+    const pids = Object.keys(datas); if (!pids.length) return [];
+    const it = await admin.from("pep_prescricao_itens").select("prescricao_id,medicamento,concentracao,dose,frequencia").in("prescricao_id", pids).eq("uso_continuo", true).limit(1000); if (it.error) throw it.error;
+    return (it.data ?? []).map((x: any) => ({ medicamento: x.medicamento, concentracao: x.concentracao, dose: x.dose, frequencia: x.frequencia, data: datas[x.prescricao_id] || null })); },
+  conciliacoesDoPaciente: async (pac) => { const { data, error } = await admin.from("pep_conciliacoes").select("id,criado_em,agenda_id").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(20);
+    if (error) throw error; return data ?? []; },
+  inserirConciliacao: async (row) => { const { error } = await admin.from("pep_conciliacoes").insert(row); if (error) throw error; },
 }));
