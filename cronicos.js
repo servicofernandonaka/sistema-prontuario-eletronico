@@ -5,7 +5,7 @@
 // de rosto e na Busca ativa.
 //
 // COMO AJUSTAR OS PRAZOS
-//   • Pelo sistema: Busca ativa > "Prazos dos exames" (vale para este aparelho/navegador).
+//   • Pelo sistema: Busca ativa > "Prazos dos exames" (fica na sua conta, tabela pep_prazos_cronicos).
 //   • Ou aqui no código: mude "prazo" (em dias) nas REGRAS abaixo. "prazoForaMeta" é o prazo
 //     menor usado quando o último valor está fora da meta (ex.: HbA1c ≥ 7%).
 // Prazos são apoio à memória, não conduta: individualize (idoso frágil, fim de vida etc.).
@@ -58,9 +58,28 @@ const REGRAS=[
 ];
 
 // ---------- prazos ajustados pelo usuário ----------
+// Guardados na tabela pep_prazos_cronicos (uma linha por profissional, valem em todos os aparelhos),
+// com cópia no aparelho para funcionar sem internet.
 const CHAVE_LS='pep_prazos_cronicos';
+let cliente=null;
 function lerAjustes(){ try{ return JSON.parse(localStorage.getItem(CHAVE_LS)||'{}')||{}; }catch(e){ return {}; } }
-function gravarAjustes(a){ try{ localStorage.setItem(CHAVE_LS,JSON.stringify(a||{})); return true; }catch(e){ return false; } }
+function gravarLocal(a){ try{ localStorage.setItem(CHAVE_LS,JSON.stringify(a||{})); return true; }catch(e){ return false; } }
+async function usuario(sb){ try{ const {data}=await sb.auth.getSession(); return data&&data.session&&data.session.user&&data.session.user.id; }catch(e){ return null; } }
+// Traz os prazos do banco. Se o banco ainda não tem e o aparelho tem ajustes antigos, sobe esses ajustes.
+async function sincronizar(sb){
+  if(sb) cliente=sb; if(!cliente) return false;
+  try{ const {data,error}=await cliente.from('pep_prazos_cronicos').select('config').maybeSingle();
+    if(error) return false;
+    if(data&&data.config){ gravarLocal(data.config); return true; }
+    const loc=lerAjustes(); if(Object.keys(loc).length) await salvarBanco(loc);
+    return true; }catch(e){ return false; }
+}
+async function salvarBanco(a){
+  if(!cliente) return false; const uid=await usuario(cliente); if(!uid) return false;
+  try{ const {error}=await cliente.from('pep_prazos_cronicos').upsert({owner_id:uid,config:a||{},atualizado_em:new Date().toISOString()},{onConflict:'owner_id'});
+    return !error; }catch(e){ return false; }
+}
+async function gravarAjustes(a){ gravarLocal(a); return salvarBanco(a); }
 // Regras com os ajustes aplicados. Ajuste: {"dm.hba1c":{prazo:180,prazoForaMeta:90,metaMax:7,desligado:false}}
 function regras(ajustes){
   const aj=ajustes||lerAjustes();
@@ -139,7 +158,7 @@ function abrirConfig(aoSalvar){
   const R=regras(), aj=lerAjustes();
   const campo=(id,v,pad,min)=>'<input class="f" style="width:78px" type="number" min="'+(min||1)+'" step="1" data-k="'+id+'" value="'+esc(v)+'" placeholder="'+esc(pad)+'">';
   ov.innerHTML='<div class="modal" style="max-width:820px"><div class="mh"><span>Prazos dos exames de controle</span><button class="x" data-fechar>✕</button></div>'+
-    '<div class="mb"><div class="muted" style="margin-bottom:10px;line-height:1.5">Prazos em dias. Valem para este aparelho e navegador. '+
+    '<div class="mb"><div class="muted" style="margin-bottom:10px;line-height:1.5">Prazos em dias. Ficam guardados na sua conta e valem em todos os aparelhos. '+
     'Cada condição vem da lista de problemas ativos (CID-10 ou descrição); o exame conta quando há resultado lançado com o analito certo. '+
     'Desmarque "usar" para não cobrar aquele exame.</div>'+
     R.map(c=>'<h3 class="sec-title" style="margin:14px 0 6px">'+esc(c.nome)+'</h3><table style="width:100%"><thead><tr><th>Exame</th><th>Usar</th><th>Prazo</th><th>Fora da meta</th><th>Fonte</th></tr></thead><tbody>'+
@@ -152,19 +171,19 @@ function abrirConfig(aoSalvar){
           '<td class="muted" style="font-size:12px;line-height:1.45;vertical-align:top">'+esc(x.padrao.fonte)+'</td></tr>'; }).join('')+'</tbody></table>').join('')+
     '</div><div class="mf"><button class="btn ghost" data-padrao>Voltar ao padrão</button><span style="flex:1"></span><button class="btn ghost" data-fechar>Cancelar</button><button class="btn primary" data-salvar>Salvar</button></div></div>';
   ov.querySelectorAll('[data-fechar]').forEach(b=>b.onclick=()=>ov.classList.remove('open'));
-  ov.querySelector('[data-padrao]').onclick=()=>{ gravarAjustes({}); ov.classList.remove('open'); if(aoSalvar) aoSalvar(); };
-  ov.querySelector('[data-salvar]').onclick=()=>{
+  ov.querySelector('[data-padrao]').onclick=async()=>{ const ok=await gravarAjustes({}); ov.classList.remove('open'); if(aoSalvar) aoSalvar(ok); };
+  ov.querySelector('[data-salvar]').onclick=async()=>{
     const novo={};
     for(const c of REGRAS) for(const x of c.exames){ const id=c.chave+'.'+x.chave, a={};
       const usar=ov.querySelector('[data-k="'+id+'.usar"]'); if(usar&&!usar.checked) a.desligado=true;
       ['prazo','prazoForaMeta','metaMax'].forEach(k=>{ const i=ov.querySelector('[data-k="'+id+'.'+k+'"]'); if(!i) return; const v=Number(String(i.value).replace(',','.'));
         if(i.value!==''&&isFinite(v)&&v>0&&v!==x[k]) a[k]=v; });
       if(Object.keys(a).length) novo[id]=a; }
-    gravarAjustes(novo); ov.classList.remove('open'); if(aoSalvar) aoSalvar(); };
+    const ok=await gravarAjustes(novo); ov.classList.remove('open'); if(aoSalvar) aoSalvar(ok); };
   ov.classList.add('open');
 }
 
-const API={REGRAS,regras,condicoes,pendencias,prazoKDIGO,estagioKDIGO,ultimaTFG,lerAjustes,gravarAjustes,abrirConfig};
+const API={REGRAS,regras,condicoes,pendencias,prazoKDIGO,estagioKDIGO,ultimaTFG,lerAjustes,gravarAjustes,sincronizar,abrirConfig};
 if(typeof window!=='undefined') window.CRONICOS=API;
 if(typeof module!=='undefined'&&module.exports) module.exports=API;
 })();

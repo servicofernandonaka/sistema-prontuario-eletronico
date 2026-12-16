@@ -3793,7 +3793,7 @@ async function enter(session){
   iniciarBloqueio();
   const v=$('versao'); if(v) v.textContent='versão '+VERSAO;
   carregarAnalitos();
-  setTimeout(()=>{ OFF.enviarFila(); OFF.preparar(); },1500); await sondarColunas(); await carregarPacientes(); renderMain(); await carregarProf(); await carregarProfissionaisEquipe(); await carregarUnidades(); carregarAlertas();
+  setTimeout(()=>{ OFF.enviarFila(); OFF.preparar(); },1500); await sondarColunas(); await carregarPacientes(); renderMain(); await carregarProf(); await carregarProfissionaisEquipe(); await carregarUnidades(); carregarAlertas(); if(window.CRONICOS) CRONICOS.sincronizar(sb);
   statusBackup();
   { const u=ultimoBackup(), d=diasDesde(u);
     if(papelAtual!=='secretaria'&&pacientes.length&&(!u||d>7)) setTimeout(()=>toast(u?'Seu último backup foi '+haQuanto(d)+'. Faça um em "Backup dos dados".':'Você ainda não fez backup neste aparelho. Use "Backup dos dados".',true),2500); }
@@ -6193,8 +6193,9 @@ async function renderBuscaAtiva(c){
     '<button class="btn ghost" id="ba-atual">Atualizar</button></div><div id="ba-corpo"><div class="muted">Carregando…</div></div>';
   $('ba-atual').onclick=()=>{ baCache=null; renderMain(); };
   $('ba-prazos').onclick=()=>{ if(!window.CRONICOS){ toast('Não carreguei o cronicos.js — recarregue a página com internet',true); return; }
-    CRONICOS.abrirConfig(()=>{ baCache=null; toast('Prazos salvos ✓'); renderMain(); }); };
+    CRONICOS.abrirConfig(ok=>{ baCache=null; toast(ok?'Prazos salvos na sua conta ✓':'Prazos salvos só neste aparelho (sem conexão com o banco)',!ok); renderMain(); }); };
   let linhas;
+  if(!baCache&&window.CRONICOS) await CRONICOS.sincronizar(sb);
   try{ linhas=baCache||(baCache=await dadosBusca()); }
   catch(err){ $('ba-corpo').innerHTML='<div class="empty">Não consegui montar o painel: '+esc(err.message||err)+'</div>'; return; }
   if(tela!=='busca'||pacienteSel) return;
