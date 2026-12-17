@@ -5895,6 +5895,7 @@ function renderAtendimento(c){
         <div class="field" style="margin:0"><label>Data prevista</label><input id="rt-data" class="f" type="date"></div>
         <div class="field" style="margin:0"><label>Motivo (opcional)</label><input id="rt-motivo" class="f" placeholder="Ex.: trazer exames"></div>
       </div>
+      <div class="muted hidden" id="rt-sug" style="margin-top:8px"></div>
       <div class="muted hidden" id="rt-semcoluna" style="margin-top:8px">Para guardar o retorno, rode o plano_cuidado_schema.sql no Supabase.</div>
     </div></div>
 
@@ -5930,6 +5931,18 @@ function renderAtendimento(c){
   if(!retornoOK){ $('rt-semcoluna').classList.remove('hidden'); ['rt-prazo','rt-data','rt-motivo'].forEach(i=>$(i).disabled=true); }
   $('rt-prazo').onchange=()=>{ const v=$('rt-prazo').value; if(/^\d+$/.test(v)){ const d=new Date(); d.setDate(d.getDate()+(+v)); $('rt-data').value=isoLocal(d); } else if(!v) $('rt-data').value=''; };
   $('rt-data').onchange=()=>{ $('rt-prazo').value=$('rt-data').value?'data':''; };
+  // sugestão pelas condições crônicas (usa a PA digitada nesta consulta, se houver)
+  const sugRet=()=>{ const box=$('rt-sug'); if(!box||!pacienteSel) return;
+    const s=+$('f-pas').value||0, d=+$('f-pad').value||0, pa=s&&d?[s,d]:null;
+    const rc=retornoCronico(problemas,resultados,hojeISO(),pa,anosPaciente(),pacienteSel.sexo?sexoFem(pacienteSel):null);
+    if(!rc||!retornoOK){ box.classList.add('hidden'); return; }
+    const opc=[7,15,30,60,90,120,180,365].reduce((a,b)=>Math.abs(b-rc.prazo)<Math.abs(a-rc.prazo)?b:a);
+    box.innerHTML='Sugestão para '+esc(rc.conds.join(', ').toLowerCase())+': retorno em '+esc(rc.prazo<60?rc.prazo+' dias':Math.round(rc.prazo/30.4)+' meses')+
+      (rc.motivo?' ('+esc(rc.motivo)+')':'')+'. <button type="button" class="btn ghost sm" id="rt-usar">Usar</button>';
+    box.classList.remove('hidden');
+    $('rt-usar').onclick=()=>{ $('rt-prazo').value=String(opc); const dt=new Date(); dt.setDate(dt.getDate()+rc.prazo); $('rt-data').value=isoLocal(dt);
+      if(!$('rt-motivo').value.trim()) $('rt-motivo').value='Controle: '+rc.conds.join(', ').toLowerCase(); }; };
+  setTimeout(sugRet,0); ['f-pas','f-pad'].forEach(i=>{ const e=$(i); if(e) e.addEventListener('change',sugRet); });
   if(atendAtual&&atendAtual.dados&&atendAtual.dados.retorno_previsto){ $('rt-prazo').value='data'; $('rt-data').value=atendAtual.dados.retorno_previsto; $('rt-motivo').value=atendAtual.dados.retorno_motivo||''; }
   carregarRegimeAnterior();
   if(calcPendentes.length) setTimeout(inserirPendentesCalc,0);
@@ -6264,6 +6277,13 @@ const diasDesde=iso=>iso?Math.floor((Date.now()-new Date(/^\d{4}-\d{2}-\d{2}$/.t
 const haQuanto=d=>d==null?'nunca':d<60?'há '+d+' dias':'há '+Math.round(d/30.44)+' meses';
 
 // ---------- exames de controle de crônicos (regras e prazos em cronicos.js) ----------
+// retorno sugerido para crônicos (prazos em cronicos.js); ats: atendimentos do paciente, do mais novo ao mais antigo
+function retornoCronico(probs,res,ultCons,pa,anos,fem){
+  if(!window.CRONICOS) return null;
+  const r=(res||[]).map(x=>({analito:x.analito||analitoDe(x.exame||''),data_coleta:x.data_coleta,valor:x.valor}));
+  try{ return CRONICOS.retorno(probs,r,{ultCons,pa,anos,fem,ckdEpi:ckdEpi2021,hoje:hojeISO()}); }catch(e){ console.error(e); return null; }
+}
+const ultimaPA=ats=>{ const a=(ats||[]).find(x=>x.pa_sistolica); return a?[a.pa_sistolica,a.pa_diastolica]:null; };
 function pendCronicos(probs,res,anos,fem){
   if(!window.CRONICOS) return [];
   const r=(res||[]).map(x=>({analito:x.analito||analitoDe(x.exame||''),data_coleta:x.data_coleta,valor:x.valor}));
@@ -6271,7 +6291,7 @@ function pendCronicos(probs,res,anos,fem){
 }
 // ---------- busca ativa ----------
 // Critérios do painel (ajuste aqui se a sua equipe usa outros prazos). Os prazos dos EXAMES de
-// controle por condição ficam em cronicos.js (e na tela "Prazos dos exames").
+// controle e o retorno por condição ficam em cronicos.js (e na tela "Prazos de exames e retornos").
 const BA={consulta_cronico:180, pa:180, hba1c:180, creatinina:365, microalb:365, consulta_idoso:365, idade_idoso:60};
 let baCache=null;
 async function dadosBusca(){
@@ -6301,7 +6321,8 @@ async function dadosBusca(){
     if(!r.has&&!r.dm&&!r.idoso&&!r.drc&&!r.dlp&&!r.hipotireo) continue;
     const pend=[], dc=diasDesde(r.ultCons);
     const venc=(rot,d,lim)=>{ if(d==null||d>lim) pend.push({t:rot+' '+haQuanto(d),d:d==null?99999:d}); };
-    if(r.has||r.dm||r.drc) venc('Consulta',dc,BA.consulta_cronico);
+    const rc=retornoCronico(r.probs,r.res,r.ultCons,r.pa,anos,r.p.sexo?sexoFem(r.p):null);
+    if(rc){ if(!r.retorno&&rc.vencido) pend.push({t:'Retorno vencido: consulta '+haQuanto(dc),d:dc==null?99999:dc,det:'Retorno sugerido: '+rc.txt}); }
     else venc('Consulta',dc,BA.consulta_idoso);
     if(r.has){ venc('PA',diasDesde(r.ultPA),BA.pa);
       if(r.pa&&(r.pa[0]>=140||r.pa[1]>=90)) pend.push({t:'Última PA '+r.pa[0]+'/'+r.pa[1],d:0}); }
@@ -6377,7 +6398,7 @@ async function renderPainel(c){
 async function renderBuscaAtiva(c){
   c.innerHTML='<div class="phead"><div><div class="nm">Busca ativa</div><div class="mt">Doenças crônicas e pessoas com '+BA.idade_idoso+
     ' anos ou mais com acompanhamento ou exame de controle em atraso</div></div><div class="sp"></div>'+
-    '<button class="btn ghost" id="ba-prazos">Prazos dos exames</button><button class="btn ghost" id="ba-csv">Exportar lista (CSV)</button><button class="btn ghost" id="ba-imp">Imprimir lista</button>'+
+    '<button class="btn ghost" id="ba-prazos">Prazos de exames e retornos</button><button class="btn ghost" id="ba-csv">Exportar lista (CSV)</button><button class="btn ghost" id="ba-imp">Imprimir lista</button>'+
     '<button class="btn ghost" id="ba-atual">Atualizar</button></div><div id="ba-corpo"><div class="muted">Carregando…</div></div>';
   $('ba-atual').onclick=()=>{ baCache=null; renderMain(); };
   $('ba-prazos').onclick=()=>{ if(!window.CRONICOS){ toast('Não carreguei o cronicos.js — recarregue a página com internet',true); return; }
@@ -6401,9 +6422,9 @@ async function renderBuscaAtiva(c){
     '<label style="display:flex;gap:6px;align-items:center;font-weight:500"><input type="checkbox" id="ba-soex" style="width:auto"> Só exame atrasado</label>'+
     '<span class="muted" id="ba-n"></span></div>'+
     '<div class="card"><table><thead><tr><th>Paciente</th><th>Grupos</th><th>Pendências</th><th>Última consulta</th></tr></thead><tbody id="ba-tb"></tbody></table></div>'+
-    '<div class="muted" style="margin-top:10px;line-height:1.5">Critérios: consulta a cada '+Math.round(BA.consulta_cronico/30)+' meses (HAS/DM) ou '+
-    Math.round(BA.consulta_idoso/30)+' meses (só idade); PA a cada '+Math.round(BA.pa/30)+' meses e última PA ≥ 140/90 (HAS); HbA1c a cada '+Math.round(BA.hba1c/30)+
-    ' meses. Exames de controle por condição (diabetes, hipertensão, DRC, dislipidemia, hipotireoidismo): prazos e fontes em "Prazos dos exames", onde dá para mudar. '+
+    '<div class="muted" style="margin-top:10px;line-height:1.5">Critérios: retorno dos crônicos pelo prazo de cada condição (ex.: diabetes a cada 6 meses, 3 se a HbA1c estiver fora da meta; hipertensão a cada 6 meses, 1 se a última PA for 140/90 ou mais), '+
+    'a menos que haja retorno marcado na última consulta; consulta a cada '+Math.round(BA.consulta_idoso/30)+' meses (só idade); PA a cada '+Math.round(BA.pa/30)+' meses e última PA ≥ 140/90 (HAS); HbA1c a cada '+Math.round(BA.hba1c/30)+
+    ' meses. Exames de controle por condição (diabetes, hipertensão, DRC, dislipidemia, hipotireoidismo): prazos e fontes em "Prazos de exames e retornos", onde dá para mudar. '+
     'Grupos vêm da lista de problemas ativos (CID-10 ou descrição); exames, dos resultados lançados. Ajuste os prazos às metas da sua equipe e do município.</div>';
   $('ba-grupo').value=f.g||''; $('ba-so').checked=f.so!==false; $('ba-soex').checked=!!f.ex;
   const filtrar=()=>{ const g=$('ba-grupo').value, so=$('ba-so').checked, ex=$('ba-soex').checked;
@@ -6769,6 +6790,8 @@ function pendenciasClinicas(f,rasts,anos,fem){
   const add=(grau,txt)=>out.push({grau,txt});
   const ult=f.ats&&f.ats[0];
   if(ult&&ult.retorno_previsto&&ult.retorno_previsto<hoje) add('alto','Retorno atrasado — previsto para '+br(ult.retorno_previsto)+(ult.retorno_motivo?' ('+ult.retorno_motivo+')':''));
+  if(!(ult&&ult.retorno_previsto)){ const rc=retornoCronico(problemas,resultados,ult&&ult.data_atendimento,ultimaPA(f.ats),anos,fem);
+    if(rc&&rc.vencido) add('alto','Retorno de crônico vencido: '+rc.txt); }
   (f.encs||[]).forEach(e=>add('medio','Encaminhamento '+((STATUS_ENC[e.status]||e.status).toLowerCase())+': '+e.especialidade));
   const cond=(f.rev&&f.rev.cond)||condicoesAtivas(problemas);
   const pas=(f.ats||[]).filter(a=>a.pa_sistolica);
@@ -8092,16 +8115,32 @@ async function renderEncFicha(card){
 
 // ---------- agenda de retornos ----------
 async function dadosAgenda(){
-  const [pacs,ats]=await Promise.all([todos('pep_pacientes','*'),todos('pep_atendimentos','paciente_id,data_atendimento,retorno_previsto,retorno_motivo')]);
-  const ult=new Map();
-  ats.forEach(a=>{ const u=ult.get(a.paciente_id); if(!u||a.data_atendimento>u.data_atendimento) ult.set(a.paciente_id,a); });
+  const [pacs,ats]=await Promise.all([todos('pep_pacientes','*'),todos('pep_atendimentos','paciente_id,data_atendimento,retorno_previsto,retorno_motivo,pa_sistolica,pa_diastolica')]);
+  let probs=[], res=[];
+  if(window.CRONICOS){ try{ probs=await todos('pep_problemas','paciente_id,descricao,cid10,situacao'); }catch(e){ probs=[]; }
+    try{ res=await todos('pep_resultados','paciente_id,analito,exame,data_coleta,valor'); }catch(e){ res=[]; } }
+  const ult=new Map(), pa=new Map();
+  ats.forEach(a=>{ const u=ult.get(a.paciente_id); if(!u||a.data_atendimento>u.data_atendimento) ult.set(a.paciente_id,a);
+    if(a.pa_sistolica){ const q=pa.get(a.paciente_id); if(!q||a.data_atendimento>q.data_atendimento) pa.set(a.paciente_id,a); } });
   const pm=new Map(pacs.map(p=>[p.id,p]));
   // o retorno pendente é o marcado na consulta mais recente; uma consulta depois dele já o cumpre
-  return [...ult.values()].filter(a=>a.retorno_previsto&&pm.has(a.paciente_id)).map(a=>({p:pm.get(a.paciente_id),data:a.retorno_previsto,motivo:a.retorno_motivo,ult:a.data_atendimento}))
-    .sort((x,y)=>x.data.localeCompare(y.data));
+  const out=[...ult.values()].filter(a=>a.retorno_previsto&&pm.has(a.paciente_id)).map(a=>({p:pm.get(a.paciente_id),data:a.retorno_previsto,motivo:a.retorno_motivo,ult:a.data_atendimento}));
+  // crônicos sem retorno marcado: retorno sugerido pela condição (cronicos.js)
+  const porPac=(lista)=>{ const m=new Map(); lista.forEach(x=>{ if(!m.has(x.paciente_id)) m.set(x.paciente_id,[]); m.get(x.paciente_id).push(x); }); return m; };
+  const pp=porPac(probs.filter(x=>x.situacao==='ativo')), pr=porPac(res);
+  for(const [id,lp] of pp){ const p=pm.get(id); if(!p) continue; const u=ult.get(id); if(u&&u.retorno_previsto) continue;
+    const q=pa.get(id), anos=p.data_nascimento?anosCompletos(p.data_nascimento):null;
+    const rc=retornoCronico(lp,pr.get(id)||[],u&&u.data_atendimento,q?[q.pa_sistolica,q.pa_diastolica]:null,anos,p.sexo?sexoFem(p):null);
+    if(rc) out.push({p,data:rc.data||'',motivo:rc.conds.join(', ')+', a cada '+(rc.prazo<60?rc.prazo+' dias':Math.round(rc.prazo/30.4)+' meses')+(rc.motivo?' ('+rc.motivo+')':''),ult:u&&u.data_atendimento,sug:true,semCons:!u}); }
+  return out.sort((x,y)=>x.data.localeCompare(y.data));
+}
+// quantos retornos estão vencidos (marcados e sugeridos), para o aviso da tela inicial
+async function contarRetornosVencidos(){
+  if(!retornoOK||!ehClinico()) return 0;
+  const hoje=hojeISO(); return (await dadosAgenda()).filter(x=>x.data<hoje).length;
 }
 async function renderAgenda(c){
-  c.innerHTML='<div class="phead"><div><div class="nm">Retornos</div><div class="mt">Retornos marcados ao finalizar a consulta e ainda não cumpridos</div></div><div class="sp"></div>'+
+  c.innerHTML='<div class="phead"><div><div class="nm">Retornos</div><div class="mt">Retornos marcados ao finalizar a consulta e retornos sugeridos para crônicos sem retorno marcado</div></div><div class="sp"></div>'+
     '<button class="btn ghost" id="ag-csv">Exportar (CSV)</button><button class="btn ghost" id="ag-imp">Imprimir</button></div><div id="ag-corpo"><div class="muted">Carregando…</div></div>';
   if(!retornoOK){ $('ag-corpo').innerHTML='<div class="empty">Para usar a agenda de retornos, rode o plano_cuidado_schema.sql no Supabase.</div>'; return; }
   let l; try{ l=await dadosAgenda(); }catch(err){ $('ag-corpo').innerHTML='<div class="empty">Não consegui carregar: '+esc(err.message||err)+'</div>'; return; }
@@ -8110,13 +8149,13 @@ async function renderAgenda(c){
   const grupos=[['Atrasados',x=>x.data<hoje,'atraso'],['Hoje',x=>x.data===hoje,''],['Próximos 7 dias',x=>x.data>hoje&&x.data<=mais(7),''],
     ['Próximos 30 dias',x=>x.data>mais(7)&&x.data<=mais(30),''],['Depois',x=>x.data>mais(30),'']];
   const linha=x=>'<tr><td><button class="ba-nome" data-id="'+esc(x.p.id)+'">'+esc(x.p.nome)+'</button><div class="muted" style="font-size:12px">'+
-    [idade(x.p.data_nascimento),x.p.telefone||''].filter(Boolean).map(esc).join(' · ')+'</div></td><td>'+esc(dataBRsimples(x.data))+
-    (x.data<hoje?' <span class="chip chip-red">'+esc(haQuanto(diasDesde(x.data)).replace('há ',''))+' de atraso</span>':'')+'</td><td>'+esc(x.motivo||'—')+'</td><td>'+esc(dataBRsimples(x.ult))+'</td></tr>';
+    [idade(x.p.data_nascimento),x.p.telefone||''].filter(Boolean).map(esc).join(' · ')+'</div></td><td>'+(x.semCons?'sem consulta registrada':esc(dataBRsimples(x.data))+
+    (x.data<hoje?' <span class="chip chip-red">'+esc(haQuanto(diasDesde(x.data)).replace('há ',''))+' de atraso</span>':''))+'</td><td>'+(x.sug?'<span class="chip" title="Pelo prazo de retorno da condição; mude em Busca ativa, Prazos de exames e retornos">sugerido</span> ':'')+esc(x.motivo||'—')+'</td><td>'+esc(x.ult?dataBRsimples(x.ult):'nenhuma registrada')+'</td></tr>';
   $('ag-corpo').innerHTML=l.length?grupos.map(([t,f,cl])=>{ const g=l.filter(f); return g.length?'<div class="ag-sec '+cl+'">'+t+' · '+g.length+'</div><div class="card"><table><thead><tr><th>Paciente</th><th>Retorno previsto</th><th>Motivo</th><th>Última consulta</th></tr></thead><tbody>'+g.map(linha).join('')+'</tbody></table></div>':''; }).join('')
     :'<div class="empty">Nenhum retorno pendente.</div>';
   $('ag-corpo').querySelectorAll('.ba-nome').forEach(b=>b.onclick=async()=>{ const x=l.find(y=>y.p.id===b.dataset.id);
     tela=null; pacienteSel=x.p; atendAtual=null; renderSideList(); renderMain(); await carregarProblemasAlergias(); await carregarResultados(); renderMain(); });
-  const tab=()=>l.map(x=>[x.p.nome,idade(x.p.data_nascimento),x.p.telefone||'',dataBRsimples(x.data),x.data<hoje?'atrasado':'',x.motivo||'',dataBRsimples(x.ult)]);
+  const tab=()=>l.map(x=>[x.p.nome,idade(x.p.data_nascimento),x.p.telefone||'',x.semCons?'já':dataBRsimples(x.data),(x.data<hoje||x.semCons?'atrasado':'')+(x.sug?' (sugerido)':''),x.motivo||'',x.ult?dataBRsimples(x.ult):'nenhuma']);
   $('ag-csv').onclick=()=>baixarTexto(paraCSV([['Paciente','Idade','Telefone','Retorno previsto','Situação','Motivo','Última consulta'],...tab()]),'retornos-'+hoje+'.csv','text/csv');
   $('ag-imp').onclick=()=>{ const t=tab();
     $('print-area').innerHTML='<div style="font:10pt Inter,Arial,sans-serif;color:#13293f"><h2 style="margin:0 0 4px">Retornos</h2><div style="color:#5e7490;margin-bottom:10px">'+
@@ -8181,6 +8220,8 @@ async function docFolhaRosto(){
   const pend=[];
   const ult=f.ats[0];
   if(ult&&ult.retorno_previsto) pend.push('Retorno previsto para '+br(ult.retorno_previsto)+(ult.retorno_motivo?' — '+ult.retorno_motivo:'')+(ult.retorno_previsto<hojeISO()?' (atrasado)':''));
+  else { const rc=retornoCronico(problemas,resultados,ult&&ult.data_atendimento,ultimaPA(f.ats),f.anos,f.fem);
+    if(rc) pend.push('Retorno sugerido '+(rc.data?'para '+br(rc.data):'agora')+(rc.vencido?' (vencido)':'')+': '+rc.txt); }
   f.encs.forEach(e=>pend.push('Encaminhamento para '+e.especialidade+': '+(STATUS_ENC[e.status]||e.status).toLowerCase()+' desde '+br(e.criado_em)+(e.data_agendada?' (agendado para '+br(e.data_agendada)+')':'')));
   const cond=f.rev.cond;
   const venc=(rot,d,lim)=>{ if(d==null||d>lim) pend.push(rot+': '+(d==null?'sem registro':'último '+haQuanto(d))); };
@@ -9216,6 +9257,7 @@ window.renderHome=function(c){
      '<div class="stat" style="--c:#12b5a2"><div class="ic">✅</div><div class="n" id="st-ok">–</div><div class="l">Já atendidos hoje</div></div>'+
      '<div class="stat" style="--c:#ff8fab"><div class="ic">⏳</div><div class="n" id="st-falta">–</div><div class="l">Ainda por atender</div></div>'+
      '<button type="button" class="stat stat-ped" id="st-pedbox" hidden style="--c:#e8590c;cursor:pointer;text-align:left;font:inherit;color:inherit"><div class="ic">📥</div><div class="n" id="st-ped">0</div><div class="l">Pedidos para aprovar</div></button>'+
+     '<button type="button" class="stat stat-ped" id="st-retbox" hidden style="--c:#c62828;cursor:pointer;text-align:left;font:inherit;color:inherit" title="Retornos marcados e retornos sugeridos para crônicos que já venceram"><div class="ic">🔁</div><div class="n" id="st-ret">0</div><div class="l">Retornos vencidos</div></button>'+
    '</div>'+
    '<div class="home-cols">'+
      '<div class="panel"><h3>📋 Agenda de hoje <small id="hm-agsub"></small></h3><div class="tl" id="hm-tl"><div class="skel" style="height:54px;margin:8px 0"></div><div class="skel" style="height:54px;margin:8px 0"></div></div></div>'+
@@ -9253,6 +9295,8 @@ window.renderHome=function(c){
 
   // pedidos do agendamento online
   (async()=>{ try{ const k=await contarPedidos(); const bx=home.querySelector('#st-pedbox'); if(k&&bx&&document.body.contains(home)){ bx.hidden=false; contar(home.querySelector('#st-ped'),k); bx.onclick=()=>abrirTela('pedidos'); } }catch(e){} })();
+  // retornos vencidos (marcados e sugeridos para crônicos)
+  (async()=>{ try{ const k=await contarRetornosVencidos(); const bx=home.querySelector('#st-retbox'); if(k&&bx&&document.body.contains(home)){ bx.hidden=false; contar(home.querySelector('#st-ret'),k); bx.onclick=()=>$('btn-agenda').click(); } }catch(e){} })();
   // agenda de hoje (só se a tabela existir)
   (async()=>{
     const tl=home.querySelector('#hm-tl'), sub=home.querySelector('#hm-sub');
