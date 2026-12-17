@@ -38,7 +38,7 @@ export type Deps = {
 };
 
 export const VERSAO_TERMO = "tele-2026-12-v1";
-export const PAGOS = ["pago", "confirmado", "recebido", "isento"];
+export const PAGOS = ["pago", "pago_no_local", "confirmado", "recebido", "isento"];
 const ATIVAS = ["marcada", "confirmada"];
 const TIPOS = ["oi", "presente", "oferta", "resposta", "ice", "tchau"];
 const enc = new TextEncoder();
@@ -63,10 +63,12 @@ export function iceServers(env: Deps["env"]) {
 }
 
 // regras para o paciente entrar: consulta ativa, janela de horário e pagamento (quando a etapa 6 existir)
-export function podePaciente(a: Agenda, agora: number): { ok: true } | { ok: false; motivo: string } {
+// viaSala: o paciente veio pelo link da sala que o médico criou; aí a consulta vira online mesmo que esteja marcada como presencial
+export function podePaciente(a: Agenda, agora: number, viaSala = false): { ok: true } | { ok: false; motivo: string } {
   if (!ATIVAS.includes(a.status)) return { ok: false, motivo: a.status === "solicitada" ? "nao_confirmada" : "consulta_encerrada" };
-  if ("modalidade" in a && a.modalidade && !["online", "teleconsulta"].includes(String(a.modalidade))) return { ok: false, motivo: "consulta_presencial" };
-  if ("pagamento_status" in a && a.pagamento_status != null && !PAGOS.includes(String(a.pagamento_status))) return { ok: false, motivo: "aguardando_pagamento" };
+  if (!viaSala && "modalidade" in a && a.modalidade && !["online", "teleconsulta"].includes(String(a.modalidade))) return { ok: false, motivo: "consulta_presencial" };
+  // "opcional" é a consulta presencial que pode pagar no dia: não trava a sala
+  if ("pagamento_status" in a && a.pagamento_status != null && a.pagamento_status !== "opcional" && !PAGOS.includes(String(a.pagamento_status))) return { ok: false, motivo: "aguardando_pagamento" };
   const ini = inicioMs(a); if (ini == null) return { ok: false, motivo: "sem_horario" };
   if (agora < ini - 30 * 60000) return { ok: false, motivo: "cedo" };
   if (agora > ini + ((a.duracao_min || 30) + 120) * 60000) return { ok: false, motivo: "consulta_encerrada" };
@@ -106,7 +108,6 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     a = await d.agenda(String(b.agenda_id)); if (!a) return json(d, 404, { erro: "nao_encontrado" });
     if (p !== "mestre" && a.profissional_id !== uid) return json(d, 403, { erro: "sem_permissao" });
   }
-  void viaSala;
   let reg = await d.registro(a.id);
   const base = (): Registro => reg ?? { agenda_id: a!.id, profissional_id: a!.profissional_id };
 
@@ -116,10 +117,10 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     return json(d, 200, { ok: true, token: tok });
   }
   if (lado === "paciente" && acao === "sala") {
-    const pode = podePaciente(a, agora);
+    const pode = podePaciente(a, agora, viaSala);
     return json(d, 200, { ok: true, ...resumo(a, reg), pode: pode.ok, motivo: pode.ok ? null : pode.motivo, termo: VERSAO_TERMO });
   }
-  if (lado === "paciente") { const pode = podePaciente(a, agora); if (!pode.ok) return json(d, 409, { erro: pode.motivo }); }
+  if (lado === "paciente") { const pode = podePaciente(a, agora, viaSala); if (!pode.ok) return json(d, 409, { erro: pode.motivo }); }
 
   if (acao === "entrar") {
     if (lado === "paciente") {

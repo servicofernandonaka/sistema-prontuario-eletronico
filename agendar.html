@@ -46,6 +46,11 @@
   .hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
   .navp{text-align:center;font-size:14px;margin:14px 0 4px}.navp a{color:#0a6fbd;font-weight:700;text-decoration:none;margin:0 8px;display:inline-block;padding:6px 4px}
   [hidden]{display:none!important}
+  .mods{display:grid;gap:8px}
+  .mod{display:flex;gap:12px;align-items:center;border:1px solid var(--line);background:#fff;border-radius:16px;padding:12px 14px;cursor:pointer;font:inherit;color:inherit;text-align:left;width:100%}
+  .mod b{display:block;font-size:16px}.mod span{font-size:13px;color:var(--mut)}.mod .ic{font-size:24px}
+  .mod .pr{margin-left:auto;font-weight:800;white-space:nowrap}
+  .mod.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand) inset;background:#f3f8fe}
   .rodape{text-align:center;font-size:12.5px;color:var(--mut);margin:18px 0 6px}
 </style>
 </head>
@@ -56,6 +61,7 @@
   <div id="erro" class="card" hidden></div>
 
   <div id="passo" hidden>
+    <div class="card" id="c-mod" hidden><h2>Tipo de consulta</h2><div class="mods" id="mods"></div><div class="nota" id="mod-nota"></div></div>
     <div class="card"><h2>1 · Escolha o dia</h2><div class="dias" id="dias"></div><div class="vazio" id="sem-dias" hidden>Não há horários livres nos próximos dias. Fale com o consultório.</div></div>
     <div class="card" id="c-horas" hidden><h2>2 · Escolha o horário</h2><div class="horas" id="horas"></div></div>
     <form class="card" id="c-form" hidden autocomplete="on">
@@ -65,7 +71,7 @@
       <label for="tel">Celular com DDD (WhatsApp)</label><input type="tel" id="tel" inputmode="tel" autocomplete="tel" maxlength="16" placeholder="(11) 91234-5678" required>
       <label for="nasc">Data de nascimento</label><input type="text" id="nasc" inputmode="numeric" autocomplete="bday" maxlength="10" placeholder="dd/mm/aaaa" required>
       <label for="cpf">CPF <small style="font-weight:400;color:var(--mut)">(opcional)</small></label><input type="text" id="cpf" inputmode="numeric" autocomplete="off" maxlength="14" placeholder="000.000.000-00">
-      <label for="email">E-mail <small style="font-weight:400;color:var(--mut)">(opcional)</small></label><input type="text" id="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="voce@exemplo.com">
+      <label for="email">E-mail <small style="font-weight:400;color:var(--mut)" id="email-obs">(opcional)</small></label><input type="text" id="email" inputmode="email" autocomplete="email" maxlength="120" placeholder="voce@exemplo.com">
       <div class="nota" style="margin-top:6px">Com CPF e e-mail você também poderá entrar no <b>Portal do paciente</b> para ver consultas e baixar receitas.</div>
       <label for="motivo">Motivo da consulta (opcional)</label><textarea id="motivo" maxlength="200" placeholder="Em poucas palavras. Não envie exames nem dados sensíveis aqui."></textarea>
       <input class="hp" type="text" name="site" id="site" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -109,6 +115,7 @@ function iniciar() {
     info = r.j; $("h-med").textContent = info.medico || "Agendar consulta";
     $("h-sub").textContent = info.mensagem || ("Consulta de " + info.duracao_min + " minutos. " + (info.modo === "aprovar" ? "O consultório confirma o seu pedido." : "Marcação na hora."));
     document.title = "Agendar consulta" + (info.medico ? " — " + info.medico : "");
+    desenharModalidades();
     return carregar(info.de, info.ate);
   }).catch(function () { falha("Sem conexão", "Não consegui abrir a agenda agora. Verifique a internet e tente de novo."); });
 }
@@ -134,9 +141,43 @@ function escolherDia(k, btn) {
   grade[k].forEach(function (h) { var b = el("button", h, "hora"); b.type = "button"; b.onclick = function () { escolherHora(h, b); }; box.appendChild(b); });
   $("c-horas").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
+// presencial ou teleconsulta, com o preço (etapa 6). Sem configuração de preço, nada aparece.
+var modSel = null;
+function reais(v) { return "R$ " + Number(v).toFixed(2).replace(".", ","); }
+function notaPagamento(m) {
+  if (!m || !m.valor) return "";
+  if (m.pix === "obrigatorio") return "Valor " + reais(m.valor) + ", pago por Pix depois que o horário for confirmado. A sala de vídeo abre com o pagamento feito.";
+  if (m.pix === "opcional") return "Valor " + reais(m.valor) + ". Você pode pagar por Pix pelo link da consulta ou no dia.";
+  return "Valor " + reais(m.valor) + ", pago no dia da consulta.";
+}
+function desenharModalidades() {
+  var ms = (info && info.modalidades) || []; modSel = ms[0] || null;
+  if (!ms.length || (ms.length === 1 && !ms[0].valor && ms[0].tipo === "presencial")) return;
+  var box = $("mods"); limpa(box); $("c-mod").hidden = false;
+  ms.forEach(function (m) {
+    var b = el("button", null, "mod"); b.type = "button";
+    b.appendChild(el("div", m.tipo === "teleconsulta" ? "💻" : "🏥", "ic"));
+    var t = el("div"); t.appendChild(el("b", m.tipo === "teleconsulta" ? "Teleconsulta (vídeo)" : "Presencial no consultório"));
+    t.appendChild(el("span", m.tipo === "teleconsulta" ? "Pelo celular ou computador, com câmera" : "No endereço do consultório")); b.appendChild(t);
+    if (m.valor) b.appendChild(el("div", reais(m.valor), "pr"));
+    b.onclick = function () { modSel = m; Array.prototype.forEach.call(document.querySelectorAll(".mod"), function (x) { x.classList.remove("on"); }); b.classList.add("on"); atualizarMod(); };
+    if (m === modSel) b.classList.add("on");
+    box.appendChild(b);
+  });
+  atualizarMod();
+}
+function atualizarMod() {
+  $("mod-nota").textContent = notaPagamento(modSel);
+  var tele = modSel && modSel.tipo === "teleconsulta";
+  $("email-obs").textContent = tele ? "(obrigatório na teleconsulta)" : "(opcional)";
+  if (diaSel && horaSel) $("resumo").textContent = resumoTexto();
+}
+function resumoTexto() {
+  return "📅 " + brData(diaSel) + " às " + horaSel + (modSel && modSel.tipo === "teleconsulta" ? " · teleconsulta" : "") + (modSel && modSel.valor ? " · " + reais(modSel.valor) : "");
+}
 function escolherHora(h, btn) {
   horaSel = h; Array.prototype.forEach.call(document.querySelectorAll(".hora"), function (x) { x.classList.remove("on"); }); btn.classList.add("on");
-  $("resumo").textContent = "📅 " + brData(diaSel) + " às " + h; $("c-form").hidden = false; $("msg").textContent = "";
+  $("resumo").textContent = resumoTexto(); $("c-form").hidden = false; $("msg").textContent = "";
   $("c-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 // máscaras de data e CPF
@@ -149,7 +190,8 @@ $("tel").addEventListener("input", function () { var d = this.value.replace(/\D/
 var ERROS = { aceite_necessario: "Marque a autorização para continuar.", nome_invalido: "Digite seu nome completo.", telefone_invalido: "Confira o celular com DDD.",
   horario_indisponivel: "Esse horário acabou de ser ocupado. Escolha outro.", horario_invalido: "Escolha um dia e um horário.",
   nascimento_invalido: "Confira a data de nascimento (dd/mm/aaaa).", cpf_invalido: "Este CPF não é válido. Confira os números ou deixe em branco.",
-  email_invalido: "Confira o e-mail ou deixe em branco.",
+  email_invalido: "Confira o e-mail ou deixe em branco.", email_necessario: "Na teleconsulta o e-mail é obrigatório: é por ele que vai o lembrete.",
+  modalidade_invalida: "Escolha o tipo de consulta de novo.",
   limite_por_telefone: "Este celular já tem consultas marcadas. Para marcar outra, cancele uma pelo link que você recebeu ou fale com o consultório.",
   muitos_pedidos: "A agenda está com muitos pedidos agora. Tente novamente mais tarde ou ligue para o consultório." };
 $("c-form").onsubmit = function (ev) {
@@ -160,9 +202,10 @@ $("c-form").onsubmit = function (ev) {
   var mn = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec($("nasc").value); if (!mn) { msg.textContent = ERROS.nascimento_invalido; $("nasc").focus(); return; }
   var cpfD = $("cpf").value.replace(/\D/g, ""); if (cpfD && cpfD.length !== 11) { msg.textContent = ERROS.cpf_invalido; $("cpf").focus(); return; }
   var em = $("email").value.trim(); if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { msg.textContent = ERROS.email_invalido; $("email").focus(); return; }
+  if (!em && modSel && modSel.tipo === "teleconsulta") { msg.textContent = ERROS.email_necessario; $("email").focus(); return; }
   if (!$("aceite").checked) { msg.textContent = ERROS.aceite_necessario; return; }
   btn.disabled = true; btn.textContent = "Enviando…";
-  chamar({ acao: "solicitar", slug: slug, nome: $("nome").value, telefone: $("tel").value, nascimento: mn[3] + "-" + mn[2] + "-" + mn[1], cpf: cpfD, email: em, data: diaSel, hora: horaSel, motivo: $("motivo").value, aceite: $("aceite").checked, site: $("site").value })
+  chamar({ acao: "solicitar", slug: slug, nome: $("nome").value, telefone: $("tel").value, nascimento: mn[3] + "-" + mn[2] + "-" + mn[1], cpf: cpfD, email: em, modalidade: modSel ? modSel.tipo : undefined, data: diaSel, hora: horaSel, motivo: $("motivo").value, aceite: $("aceite").checked, site: $("site").value })
   .then(function (r) {
     if (r.s === 200 && r.j.ok) { sucesso(r.j); return; }
     msg.textContent = ERROS[r.j && r.j.erro] || "Não foi possível enviar agora. Tente de novo em instantes.";
@@ -178,6 +221,12 @@ function sucesso(j) {
   $("s-txt").textContent = pedido ? "O consultório vai confirmar o seu horário. Você receberá a resposta pelo WhatsApp." : "Tudo certo! Você receberá um lembrete antes da consulta.";
   var link = location.href.replace(/agendar\.html.*$/, "consulta.html") + "#" + j.token;
   $("s-link").href = link;
+  if (j.valor && (j.pix === "obrigatorio" || j.pix === "opcional")) {
+    $("s-res").textContent += " · " + (j.modalidade === "teleconsulta" ? "teleconsulta · " : "") + reais(j.valor);
+    if (pedido) $("s-txt").textContent += j.pix === "obrigatorio" ? " Depois da confirmação, pague pelo Pix no link abaixo para liberar a sala de vídeo." : " Depois da confirmação, se quiser, pague pelo Pix no link abaixo.";
+    else { $("s-txt").textContent = j.pix === "obrigatorio" ? "Falta só o Pix. A sala de vídeo abre depois do pagamento." : "Tudo certo! Se quiser, já pague por Pix, ou pague no dia.";
+      $("s-link").textContent = j.pix === "obrigatorio" ? "Pagar com Pix" : "Pagar com Pix ou ver minha consulta"; }
+  }
   $("s-ics").onclick = function () { baixarIcs(j.data, j.hora, info.duracao_min, j.medico); };
   try { localStorage.setItem("agenda_ultimo", link); } catch (e) {}
 }

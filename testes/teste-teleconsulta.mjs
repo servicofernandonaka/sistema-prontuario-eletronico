@@ -65,5 +65,8 @@ r = await chamar({ acao: "entrar", agenda_id: ID }, "jwtdr"); ok(r.s === 200, "m
 agendas[ID].pagamento_status = "pago";
 r = await chamar({ acao: "sala", token: TOK }); ok(r.j.pode === true, "pago: sala liberada");
 agendas[ID].modalidade = "presencial"; r = await chamar({ acao: "sala", token: TOK }); ok(r.j.motivo === "consulta_presencial", "consulta presencial não abre sala");
+r = await chamar({ acao: "sala", token: tok2 }); ok(r.j.pode === true, "presencial: o link da sala criado pelo médico abre (o médico decidiu fazer online)");
+agendas[ID].pagamento_status = "opcional"; r = await chamar({ acao: "sala", token: tok2 }); ok(r.j.pode === true, "presencial com Pix opcional: não trava a sala");
+agendas[ID].pagamento_status = "pago";
 agendas[ID].modalidade = "online"; agendas[ID].status = "cancelada"; r = await chamar({ acao: "entrar", token: TOK }); ok(r.s === 409, "cancelada: não entra");
 console.log(falhas ? `${falhas} FALHA(S)` : "TUDO OK"); process.exit(falhas ? 1 : 0);

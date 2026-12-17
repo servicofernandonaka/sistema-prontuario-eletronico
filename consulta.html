@@ -35,6 +35,19 @@
   .pc.feito{background:#effaf4;border-color:#bfe8cf}
   .pc h3{margin:0 0 4px;font-size:16px}.pc p{margin:0;font-size:13.5px;color:var(--mut)}
   .pc button{margin-top:10px}
+  .pg{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:16px;background:#fffaf0}
+  .pg.feito{background:#effaf4;border-color:#bfe8cf}.pg.dev{background:#f4f6fa}
+  .pg h3{margin:0 0 4px;font-size:16px}.pg p{margin:0;font-size:13.5px;color:var(--mut)}
+  .qr{display:block;width:220px;max-width:100%;margin:12px auto 6px;border:1px solid var(--line);border-radius:12px;background:#fff}
+  .cc{width:100%;font:12px ui-monospace,monospace;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;resize:none;margin-top:8px}
+  input.cpf{width:100%;font:inherit;font-size:16px;padding:12px;border:1px solid #b9c9db;border-radius:12px;margin-top:8px}
+  .dias{display:flex;gap:8px;overflow-x:auto;padding:2px 2px 8px}
+  .dia{flex:0 0 62px;border:1px solid var(--line);background:#fff;border-radius:14px;padding:8px 4px;text-align:center;cursor:pointer;font:inherit;color:inherit;margin:0;box-shadow:none}
+  .dia b{display:block;font-size:19px}.dia span{font-size:11px;color:var(--mut);text-transform:uppercase}
+  .dia.on{background:var(--brand);color:#fff}.dia.on span{color:#d6ecff}
+  .horas{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:8px;margin-top:8px}
+  .horas button{margin:0;padding:10px 0;font-size:15px;background:#f6f9fd;color:var(--ink);border:1px solid var(--line);box-shadow:none}
+  .horas button.on{background:var(--brand);color:#fff}
 </style>
 </head>
 <body>
@@ -47,6 +60,12 @@
 <script>
 var FUNC = "https://joygodczajayygjxerno.supabase.co/functions/v1/agenda-publica";
 var token = (location.hash || "").replace(/^#/, "");
+var FUNC_PG = "https://joygodczajayygjxerno.supabase.co/functions/v1/pagamentos";
+var pedido = (new URLSearchParams(location.search).get("a") || "");   // vindo do e-mail de lembrete: confirmar | remarcar
+function reais(v) { return "R$ " + Number(v).toFixed(2).replace(".", ","); }
+function pg(acao, extra) { var corpo = { acao: acao, token: token }; for (var k in (extra || {})) corpo[k] = extra[k];
+  return fetch(FUNC_PG, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) })
+  .then(function (r) { return r.json().then(function (j) { return { s: r.status, j: j }; }); }); }
 var top_ = document.getElementById("top"), bd = document.getElementById("bd"), atual = null;
 var SEML = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"];
 var MESL = ["janeiro","fevereiro","março","abril","maio","junho","julho","agosto","setembro","outubro","novembro","dezembro"];
@@ -68,7 +87,12 @@ function desenhar(c) {
   if (c.medico) q.appendChild(el("div", c.medico, "m"));
   bd.appendChild(q);
   var c2 = el("div"); c2.style.textAlign = "center"; c2.appendChild(el("span", info[0], "tag " + info[1])); bd.appendChild(c2);
-  if (st === "solicitada") bd.appendChild(el("p", "O consultório ainda vai confirmar este horário. Você receberá a resposta pelo WhatsApp.", "nota"));
+  if (st === "solicitada") bd.appendChild(el("p", "O consultório ainda vai confirmar este horário. Você receberá a resposta pelo WhatsApp." +
+    (c.valor && c.pagamento ? " O pagamento por Pix fica disponível aqui depois da confirmação." : ""), "nota"));
+  blocoPagamento(c);
+  if (c.sala_video && !passada) { var bv = el("a", "🎥 Entrar na teleconsulta", "btn"); bv.href = "teleconsulta.html#" + token; bd.appendChild(bv);
+    bd.appendChild(el("p", "A sala abre 30 minutos antes do horário. Use um lugar reservado, com fone se possível.", "nota")); }
+  if (c.link_video && !passada) { var bl = el("a", "🎥 Abrir o link da videochamada", "btn sec"); bl.href = c.link_video; bl.target = "_blank"; bl.rel = "noopener noreferrer"; bd.appendChild(bl); }
   var ativa = st === "solicitada" || st === "marcada" || st === "confirmada";
   if (ativa && !passada) {
     if (st === "marcada") { var b1 = el("button", "✔ Confirmo minha presença", "verde"); b1.onclick = function () { agir("confirmar", b1); }; bd.appendChild(b1); }
@@ -85,8 +109,9 @@ function desenhar(c) {
     }
     bd.appendChild(pc);
     var b2 = el("button", "📅 Adicionar ao meu calendário", "sec"); b2.onclick = ics; bd.appendChild(b2);
-    if (c.agendamento_ativo && c.slug) { var b3 = el("button", "Preciso remarcar", "sec"); b3.onclick = remarcar; bd.appendChild(b3); }
-    var b4 = el("button", "Cancelar consulta", "perigo"); b4.onclick = function () { if (confirm("Cancelar esta consulta?")) agir("cancelar", b4); }; bd.appendChild(b4);
+    if (c.agendamento_ativo && c.slug && st !== "solicitada" && (c.remarcacoes || 0) < 3) { var b3 = el("button", "Preciso remarcar", "sec"); b3.onclick = remarcar; bd.appendChild(b3); }
+    var pagou = c.pagamento === "pago";
+    var b4 = el("button", "Cancelar consulta", "perigo"); b4.onclick = function () { if (confirm(pagou ? "Cancelar esta consulta? O valor pago será devolvido inteiro ao seu Pix." : "Cancelar esta consulta?")) agir("cancelar", b4); }; bd.appendChild(b4);
   } else if (st === "cancelada" && c.agendamento_ativo && c.slug) {
     var a = el("a", "Marcar um novo horário", "btn"); a.href = "agendar.html?m=" + encodeURIComponent(c.slug); bd.appendChild(a);
   }
@@ -100,10 +125,82 @@ function formPreconsulta() {
 }
 function agir(acao, btn) { btn.disabled = true; chamar(acao).then(function (r) { if (r.s === 200 && r.j.ok) desenhar(r.j); else { btn.disabled = false; alert("Não foi possível agora. Tente de novo."); } })
   .catch(function () { btn.disabled = false; alert("Sem conexão. Tente de novo."); }); }
+// remarcar sem cancelar: a consulta muda de horário e o pagamento continua valendo
 function remarcar() {
-  if (!confirm("Para remarcar, esta consulta será cancelada e você escolherá um novo horário. Continuar?")) return;
-  chamar("cancelar").then(function (r) { if (r.s === 200 && r.j.ok && r.j.status === "cancelada") location.href = "agendar.html?m=" + encodeURIComponent(atual.slug); else alert("Não foi possível agora."); });
+  var c = atual; limpa(); top_.textContent = "Escolha o novo horário"; top_.className = "top";
+  bd.appendChild(el("p", "Hoje: " + SEML[dt(c.data).getDay()] + ", " + dt(c.data).getDate() + " de " + MESL[dt(c.data).getMonth()] + " às " + c.hora + "." + (c.pagamento === "pago" ? " O pagamento continua valendo para o novo horário." : ""), "nota"));
+  var dias = el("div", null, "dias"), horas = el("div", null, "horas"), msg = el("p", "Carregando horários…", "nota");
+  bd.appendChild(dias); bd.appendChild(horas); bd.appendChild(msg);
+  var voltar = el("button", "Voltar", "sec"); voltar.onclick = function () { desenhar(atual); }; bd.appendChild(voltar);
+  var hoje = new Date(), de = hoje.getFullYear() + "-" + String(hoje.getMonth() + 1).padStart(2, "0") + "-" + String(hoje.getDate()).padStart(2, "0");
+  var d2 = new Date(hoje.getTime() + 30 * 864e5), ate = d2.getFullYear() + "-" + String(d2.getMonth() + 1).padStart(2, "0") + "-" + String(d2.getDate()).padStart(2, "0");
+  fetch(FUNC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ acao: "horarios", slug: c.slug, de: de, ate: ate }) })
+  .then(function (r) { return r.json(); }).then(function (j) {
+    var ks = Object.keys((j && j.dias) || {}).sort();
+    if (!ks.length) { msg.textContent = "Não há horários livres nos próximos dias. Fale com o consultório."; return; }
+    msg.textContent = "Escolha o dia e depois o horário.";
+    ks.forEach(function (k) { var d = dt(k), b = el("button", null, "dia"); b.type = "button";
+      b.appendChild(el("span", SEML[d.getDay()].slice(0, 3))); b.appendChild(el("b", String(d.getDate()))); b.appendChild(el("span", MESL[d.getMonth()].slice(0, 3)));
+      b.onclick = function () { Array.prototype.forEach.call(dias.children, function (x) { x.classList.remove("on"); }); b.classList.add("on"); while (horas.firstChild) horas.removeChild(horas.firstChild);
+        j.dias[k].forEach(function (h) { var bh = el("button", h); bh.type = "button";
+          bh.onclick = function () { if (!confirm("Mudar a consulta para " + SEML[d.getDay()] + ", " + d.getDate() + " de " + MESL[d.getMonth()] + " às " + h + "?")) return;
+            bh.disabled = true; chamar("remarcar", { data: k, hora: h }).then(function (r) {
+              if (r.s === 200 && r.j.ok) { desenhar(r.j); return; }
+              bh.disabled = false; msg.textContent = { horario_indisponivel: "Esse horário acabou de ser ocupado. Escolha outro.", limite_remarcacoes: "Esta consulta já foi remarcada 3 vezes. Fale com o consultório.",
+                consulta_encerrada: "Esta consulta não pode mais ser remarcada." }[r.j && r.j.erro] || "Não foi possível remarcar agora. Tente de novo."; });
+          }; horas.appendChild(bh); }); };
+      dias.appendChild(b); });
+  }).catch(function () { msg.textContent = "Sem conexão. Tente de novo."; });
 }
+// ---------- pagamento por Pix (etapa 6) ----------
+function blocoPagamento(c) {
+  if (!c.valor || !c.pagamento) return;
+  var st = c.pagamento, box = el("div", null, "pg");
+  if (st === "pago" || st === "pago_no_local") { box.className = "pg feito"; box.appendChild(el("h3", "✓ Pagamento recebido")); box.appendChild(el("p", reais(c.valor) + (c.pago_em ? " em " + new Date(c.pago_em).toLocaleDateString("pt-BR") : "") + ". Se a consulta não acontecer, o valor é devolvido inteiro ou a consulta é remarcada.")); }
+  else if (st === "devolver" || st === "estorno_em_andamento" || st === "estorno_negado") { box.className = "pg dev"; box.appendChild(el("h3", "Devolução do valor")); box.appendChild(el("p", "Os " + reais(c.valor) + " pagos voltam inteiros para o Pix de onde saíram. " + (st === "estorno_em_andamento" ? "A devolução já foi pedida ao banco." : "O consultório vai fazer a devolução."))); }
+  else if (st === "estornado" || st === "estornado_parcial") { box.className = "pg dev"; box.appendChild(el("h3", "Valor devolvido")); box.appendChild(el("p", "A devolução foi feita para o Pix de onde saiu o pagamento.")); }
+  else if (c.pode_pagar) {
+    var tele = c.modalidade === "teleconsulta";
+    box.appendChild(el("h3", "💳 Pagamento: " + reais(c.valor)));
+    box.appendChild(el("p", tele ? "Pague por Pix para liberar a sala de vídeo. Se a consulta não acontecer, o valor é devolvido inteiro ou a consulta é remarcada." : "Se quiser, pague agora por Pix. Também dá para pagar no dia."));
+    var b = el("button", "Pagar com Pix"); b.onclick = function () { gerarPix(box, b); }; box.appendChild(b);
+  } else return;
+  bd.appendChild(box);
+}
+var espera = null;
+function gerarPix(box, btn, cpf) {
+  btn.disabled = true; btn.textContent = "Gerando o Pix…";
+  pg("pix", cpf ? { cpf: cpf } : {}).then(function (r) {
+    btn.disabled = false; btn.textContent = "Pagar com Pix";
+    if (r.j && r.j.pago) { recarregar(); return; }
+    if (r.j && (r.j.erro === "cpf_necessario" || r.j.erro === "cpf_invalido")) { pedirCpf(box, btn, r.j.erro === "cpf_invalido"); return; }
+    if (r.s !== 200 || !r.j.ok) { alert({ pagamento_indisponivel: "O pagamento por Pix ainda não está disponível. Fale com o consultório.", muitas_tentativas: "Muitas tentativas. Fale com o consultório.",
+      consulta_indisponivel: "Esta consulta não pode mais ser paga por aqui." }[r.j && r.j.erro] || "Não foi possível gerar o Pix agora. Tente de novo."); return; }
+    mostrarPix(box, r.j);
+  }).catch(function () { btn.disabled = false; btn.textContent = "Pagar com Pix"; alert("Sem conexão. Tente de novo."); });
+}
+function pedirCpf(box, btn, invalido) {
+  var w = el("div"); w.appendChild(el("p", invalido ? "Este CPF não é válido. Confira os números." : "O banco pede o CPF de quem paga para gerar o Pix."));
+  var i = el("input"); i.className = "cpf"; i.inputMode = "numeric"; i.placeholder = "000.000.000-00"; i.maxLength = 14; w.appendChild(i);
+  var ok = el("button", "Continuar"); ok.onclick = function () { var d = i.value.replace(/\D/g, ""); if (d.length !== 11) { i.focus(); return; } w.remove(); gerarPix(box, btn, d); };
+  w.appendChild(ok); btn.hidden = true; box.appendChild(w); i.focus();
+}
+function mostrarPix(box, p) {
+  while (box.children.length > 2) box.removeChild(box.lastChild);
+  if (p.qr) { var img = el("img"); img.className = "qr"; img.alt = "QR Code do Pix"; img.src = "data:image/png;base64," + p.qr; box.appendChild(img); }
+  box.appendChild(el("p", "Abra o app do seu banco, escolha Pix e leia o QR Code. Ou copie o código abaixo (Pix copia e cola)."));
+  var t = el("textarea"); t.className = "cc"; t.readOnly = true; t.rows = 3; t.value = p.copia_e_cola; box.appendChild(t);
+  var cp = el("button", "Copiar código Pix", "sec"); cp.onclick = function () { t.select(); (navigator.clipboard ? navigator.clipboard.writeText(t.value) : Promise.reject()).then(function () { cp.textContent = "Copiado ✓"; }, function () { document.execCommand("copy"); cp.textContent = "Copiado ✓"; }); };
+  box.appendChild(cp);
+  var ja = el("button", "Já paguei"); ja.onclick = function () { ja.disabled = true; ja.textContent = "Conferindo…";
+    pg("verificar").then(function (r) { if (r.j && r.j.pago) recarregar(); else { ja.disabled = false; ja.textContent = "Já paguei"; alert("Ainda não recebemos o Pix. Pode levar alguns segundos; tente de novo em instantes."); } })
+    .catch(function () { ja.disabled = false; ja.textContent = "Já paguei"; }); };
+  box.appendChild(ja);
+  var n = 0; clearInterval(espera);
+  espera = setInterval(function () { if (++n > 90) { clearInterval(espera); return; }
+    chamar("consulta").then(function (r) { if (r.s === 200 && r.j.ok && (r.j.pagamento === "pago" || r.j.pagamento === "pago_no_local")) { clearInterval(espera); desenhar(r.j); } }); }, 8000);
+}
+function recarregar() { chamar("consulta").then(function (r) { if (r.s === 200 && r.j.ok) desenhar(r.j); }); }
 function ics() {
   var c = atual, ini = c.data.replace(/-/g, "") + "T" + c.hora.replace(":", "") + "00", p = c.hora.split(":"), m = (+p[0]) * 60 + (+p[1]) + (c.duracao_min || 30);
   var fim = c.data.replace(/-/g, "") + "T" + String(Math.floor(m / 60) % 24).padStart(2, "0") + String(m % 60).padStart(2, "0") + "00";
@@ -111,8 +208,14 @@ function ics() {
     "DTSTART;TZID=America/Sao_Paulo:" + ini, "DTEND;TZID=America/Sao_Paulo:" + fim, "SUMMARY:Consulta" + (c.medico ? " - " + c.medico : ""), "BEGIN:VALARM", "TRIGGER:-PT2H", "ACTION:DISPLAY", "DESCRIPTION:Consulta em 2 horas", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   var a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type: "text/calendar" })); a.download = "consulta.ics"; document.body.appendChild(a); a.click(); a.remove();
 }
+function acaoDoEmail(c) {
+  if (!pedido) return; var a = pedido; pedido = "";
+  try { history.replaceState(null, "", location.pathname + location.hash); } catch (e) {}
+  if (a === "confirmar" && c.status === "marcada" && !c.passada) chamar("confirmar").then(function (r) { if (r.s === 200 && r.j.ok) desenhar(r.j); });
+  if (a === "remarcar" && c.agendamento_ativo && c.slug && !c.passada && (c.status === "marcada" || c.status === "confirmada")) remarcar();
+}
 if (!/^[A-Za-z0-9_-]{20,80}$/.test(token)) erro("Link incompleto", "Use o link completo que você recebeu do consultório.");
-else chamar("consulta").then(function (r) { if (r.s === 200 && r.j.ok) desenhar(r.j); else erro("Link não encontrado", "Este link não é válido ou já foi substituído. Fale com o consultório."); })
+else chamar("consulta").then(function (r) { if (r.s === 200 && r.j.ok) { desenhar(r.j); acaoDoEmail(r.j); } else erro("Link não encontrado", "Este link não é válido ou já foi substituído. Fale com o consultório."); })
   .catch(function () { erro("Sem conexão", "Não consegui abrir agora. Verifique a internet e tente de novo."); });
 </script>
 </body>
