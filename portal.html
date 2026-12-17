@@ -71,6 +71,10 @@
   .res.ok{background:#e1f6ea;color:#157347}.res.atencao{background:#fff3df;color:#7a5200}.res.urgente{background:#fdecec;color:#b71c1c;border:2px solid #c62828}
   .graf{width:100%;height:auto;display:block;margin:6px 0 2px}
   input.f.n{font-size:20px;text-align:center}
+  .exl{margin-top:10px}.exl .lin small{word-break:break-word}
+  .exl .lin b{word-break:break-word}
+  .prog{font-size:14px;color:var(--brand);font-weight:700;text-align:center;margin-top:10px;min-height:1em}
+  @media (min-width:900px){.wrap{max-width:720px}.bd{padding:22px 28px 26px}.duas{grid-template-columns:repeat(3,1fr)}}
 </style>
 </head>
 <body>
@@ -228,6 +232,7 @@ function abaConsultas() {
     var acoes = el("div", null, "duas");
     if (c.status === "marcada") { var bc = el("button", "✔ Confirmar presença", "verde"); bc.onclick = function () { agir(c, "confirmar", bc); }; acoes.appendChild(bc); }
     var bp = el("button", c.preconsulta ? "📝 Pré-consulta ✓" : "📝 Pré-consulta", "sec"); bp.onclick = function () { preconsulta(c); }; acoes.appendChild(bp);
+    if (dados.exames_ok) { var ne = (c.exames || []).length, be = el("button", ne ? "📎 Exames enviados (" + ne + ")" : "📎 Enviar exames", "sec"); be.onclick = function () { telaExames(c); }; acoes.appendChild(be); }
     var br = el("button", "💊 Conferir remédios", "sec"); br.onclick = function () { mostrar("receitas"); }; acoes.appendChild(br);
     var bx = el("button", "Cancelar", "perigo"); bx.onclick = function () { if (confirm("Cancelar a consulta de " + dataLonga(c.data) + "?")) agir(c, "cancelar", bx); }; acoes.appendChild(bx);
     it.appendChild(acoes); bd.appendChild(it);
@@ -251,11 +256,71 @@ function agir(c, op, btn) {
 function preconsulta(c) {
   limpa(bd); bd.appendChild(el("h2", "Pré-consulta · " + dataLonga(c.data) + (c.hora ? " · " + c.hora : "")));
   if (c.preconsulta) bd.appendChild(el("p", "Você já respondeu. Se algo mudou, pode enviar de novo: a resposta nova substitui a anterior.", "nota"));
+  if (dados.exames_ok) { var bex = el("button", (c.exames || []).length ? "📎 Ver ou enviar mais exames (" + c.exames.length + ")" : "📎 Tem exames recentes? Envie aqui", "sec"); bex.style.marginTop = "0";
+    bex.onclick = function () { telaExames(c, true); }; bd.appendChild(bex); }
   PreConsulta.abrir(bd, {
     enviar: function (resp) { return chamar("preconsulta", { id: c.id, respostas: resp, aceite: true }).then(function (r) {
       if (r.s === 200 && r.j.ok) { alert("Pré-consulta enviada. Obrigado!"); carregar(); return { ok: true }; } return { ok: false, erro: r.j && r.j.erro }; }); },
     voltar: function () { mostrar("consultas"); }
   });
+}
+// ---------- exames da pré-consulta ----------
+var TIPOS_EX = [["exame_lab", "Exame de laboratório"], ["laudo", "Imagem ou laudo"], ["documento", "Receita ou outro"]];
+var ERR_EX = { tipo_de_arquivo: "Este arquivo não é PDF nem foto.", arquivo_grande: "O arquivo passa de 5 MB.", arquivo_vazio: "O arquivo está vazio.",
+  limite_arquivos: "Já são 10 arquivos nesta consulta. Tire algum para enviar outro.", consulta_encerrada: "Esta consulta já passou ou foi cancelada.", indisponivel: "O envio de exames ainda não está ligado. Fale com o consultório." };
+function lerComoDataURL(f) { return new Promise(function (ok, ko) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = function () { ko(r.error); }; r.readAsDataURL(f); }); }
+// foto: reduz para no máximo 2000 px e JPEG (fica leve e legível); PDF vai como está
+function prepararArquivo(f) {
+  var pdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
+  if (pdf) { if (f.size > 5 * 1024 * 1024) return Promise.reject(new Error("grande")); return lerComoDataURL(f).then(function (u) { return { nome: f.name, conteudo: u.replace(/^data:[^;,]*/, "data:application/pdf") }; }); }
+  if (!/^image\//i.test(f.type) && !/\.(jpe?g|png|webp|heic|heif)$/i.test(f.name)) return Promise.reject(new Error("tipo"));
+  return lerComoDataURL(f).then(function (u) { return new Promise(function (ok, ko) {
+    var img = new Image(); img.onload = function () {
+      var max = 2000, k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), cv = document.createElement("canvas");
+      cv.width = Math.round(img.naturalWidth * k); cv.height = Math.round(img.naturalHeight * k);
+      var cx = cv.getContext("2d"); cx.fillStyle = "#fff"; cx.fillRect(0, 0, cv.width, cv.height); cx.drawImage(img, 0, 0, cv.width, cv.height);
+      var q = 0.85, out = cv.toDataURL("image/jpeg", q); while (out.length * 0.75 > 4.5 * 1024 * 1024 && q > 0.4) { q -= 0.15; out = cv.toDataURL("image/jpeg", q); }
+      ok({ nome: String(f.name || "foto").replace(/\.[a-z0-9]{1,5}$/i, "") + ".jpg", conteudo: out }); };
+    img.onerror = function () { ko(new Error("tipo")); }; img.src = u; }); });
+}
+function telaExames(c, daPre) {
+  limpa(bd); bd.appendChild(el("h2", "Exames · consulta de " + dataLonga(c.data) + (c.hora ? " · " + c.hora : "")));
+  bd.appendChild(el("p", "Envie fotos ou PDFs de exames recentes, laudos ou receitas de outros médicos. Eles vão direto para o seu prontuário e só os profissionais do consultório veem. Até 10 arquivos, de até 5 MB cada.", "nota"));
+  var tipo = "exame_lab", opc = el("div", null, "tres");
+  TIPOS_EX.forEach(function (t) { var b = el("button", t[1]); b.type = "button"; if (t[0] === tipo) b.classList.add("on");
+    b.onclick = function () { tipo = t[0]; Array.prototype.forEach.call(opc.children, function (x) { x.classList.remove("on"); }); b.classList.add("on"); }; opc.appendChild(b); });
+  bd.appendChild(el("label", "O que você vai enviar?", "f")); bd.appendChild(opc);
+  var inp = document.createElement("input"); inp.type = "file"; inp.multiple = true; inp.accept = "application/pdf,image/*"; inp.hidden = true; bd.appendChild(inp);
+  var bf = el("button", "📷 Tirar foto ou escolher arquivo", "verde"); bf.onclick = function () { inp.click(); }; bd.appendChild(bf);
+  var prog = el("div", "", "prog"), msg = el("div", "", "msg"); bd.appendChild(prog); bd.appendChild(msg);
+  var lista = el("div", null, "exl"); bd.appendChild(lista);
+  function desenhar() { limpa(lista); var l = c.exames || [];
+    if (!l.length) { lista.appendChild(el("div", "Nenhum exame enviado para esta consulta.", "vazio")); return; }
+    lista.appendChild(el("h2", "Enviados (" + l.length + ")"));
+    l.forEach(function (x) { var li = el("div", null, "lin"), t = el("div"); t.appendChild(el("b", x.nome));
+      var tp = TIPOS_EX.filter(function (y) { return y[0] === x.tipo; })[0]; t.appendChild(el("small", (tp ? tp[1] + " · " : "") + "enviado em " + quando(x.criado_em)));
+      var br = el("button", "Tirar", "mini perigo"); br.onclick = function () { if (!confirm("Tirar \"" + x.nome + "\"?")) return; br.disabled = true;
+        chamar("exame_remover", { exame_id: x.id }).then(function (r) { if (r.s === 200 && r.j.ok) { c.exames = c.exames.filter(function (y) { return y.id !== x.id; }); desenhar(); return; }
+          br.disabled = false; alert(ERR_EX[r.j.erro] || "Não foi possível agora."); }).catch(function (e) { br.disabled = false; if (e.message !== "sessao") semRede(); }); };
+      li.appendChild(t); li.appendChild(br); lista.appendChild(li); }); }
+  desenhar();
+  inp.onchange = function () {
+    var fs = Array.prototype.slice.call(inp.files || []); inp.value = ""; if (!fs.length) return;
+    msg.textContent = ""; bf.disabled = true; var enviados = 0, erros = [];
+    var passo = function (i) {
+      if (i >= fs.length) { bf.disabled = false; prog.textContent = enviados ? (enviados === 1 ? "1 arquivo enviado ✓" : enviados + " arquivos enviados ✓") : ""; msg.textContent = erros.join(" "); desenhar(); return; }
+      var f = fs[i]; prog.textContent = "Enviando " + (i + 1) + " de " + fs.length + "…";
+      prepararArquivo(f).then(function (a) { return chamar("exame_enviar", { id: c.id, tipo: tipo, nome: a.nome, conteudo: a.conteudo }); })
+        .then(function (r) { if (r.s === 200 && r.j.ok) { enviados++; (c.exames = c.exames || []).unshift(r.j.exame); }
+          else { erros.push("\"" + f.name + "\": " + (ERR_EX[r.j.erro] || "não foi possível enviar.")); if (r.j.erro === "limite_arquivos" || r.j.erro === "consulta_encerrada") { i = fs.length; } } passo(i + 1); })
+        .catch(function (e) { if (e.message === "sessao") return;
+          erros.push("\"" + f.name + "\": " + (e.message === "grande" ? ERR_EX.arquivo_grande : e.message === "tipo" ? "não consegui abrir este arquivo (use PDF ou foto)." : "sem conexão, tente de novo."));
+          passo(i + 1); });
+    };
+    passo(0);
+  };
+  var bv = el("button", daPre ? "‹ Voltar à pré-consulta" : "‹ Voltar", "sec"); bv.onclick = function () { if (daPre) preconsulta(c); else mostrar("consultas"); }; bd.appendChild(bv);
+  window.scrollTo(0, 0);
 }
 // ---------- marcar ----------
 var agEscolhida = null;

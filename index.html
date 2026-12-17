@@ -1359,6 +1359,7 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
   </div>
   <div class="mf" style="flex-wrap:wrap;gap:6px">
     <button class="btn ghost" data-close>Cancelar</button>
+    <button class="btn ghost" id="sd-portal" disabled hidden title="Deixa o PDF na aba Documentos do portal do paciente, sem mandar por WhatsApp ou e-mail">Só no portal</button>
     <button class="btn ghost" id="sd-mail-btn" disabled title="Baixa o PDF e abre o seu programa de e-mail para você anexar">Abrir e-mail</button>
     <button class="btn ghost" id="sd-wa-btn" disabled>WhatsApp</button>
     <button class="btn primary" id="sd-share" disabled>Compartilhar…</button>
@@ -2339,7 +2340,8 @@ async function renderAgendaConsultas(c){
     else if(agendaProf&&cfgs[agendaProf]&&cfgs[agendaProf].dias){ const dow=new Date(alvo+'T12:00:00').getDay(), per=(cfgs[agendaProf].dias[dow]||[]).filter(p=>p&&p[0]);
       faixa='<div class="ag-exp">'+(per.length?'🕘 Expediente: '+per.map(p=>esc(p[0])+'–'+esc(p[1])).join(', '):'Sem expediente neste dia da semana')+'</div>'; } }catch(e){}
   if(tela!=='agconsultas'||agendaData!==alvo||!document.body.contains(box)) return;
-  if(!lista.length){ box.innerHTML=faixa+'<div class="empty">Nenhuma consulta neste dia. Use "+ Nova consulta" para marcar.</div>'; return; }
+  if(!lista.length){ box.innerHTML=faixa+'<div class="empty">Nenhuma consulta neste dia. Use "+ Nova consulta" para marcar.</div>'; avisoNovidadesPortal(box).catch(()=>{}); return; }
+  avisoNovidadesPortal(box).catch(()=>{});
   box.innerHTML=faixa+'<div class="muted" style="margin:0 0 8px">'+ativas+' consulta(s) neste dia'+(lista.length>ativas?' · '+(lista.length-ativas)+' cancelada(s)':'')+'</div>'+
     '<div class="card"><div class="cb" style="gap:0;padding:0">'+lista.map(linhaConsulta).join('')+'</div></div>';
   box.querySelectorAll('[data-abrir]').forEach(b=>b.onclick=()=>abrirPacientePorId(b.dataset.abrir,false));
@@ -2844,11 +2846,20 @@ async function completarPreconsultas(lista){
   if(!ehClinico()||!lista||!lista.length) return;
   const ids=lista.filter(a=>a.preconsulta_em&&!a.preconsulta).map(a=>a.id); if(!ids.length) return;
   try{ const {data,error}=await sb.from('pep_preconsultas').select('agenda_id,respostas').in('agenda_id',ids); if(error) return;
-    const m={}; (data||[]).forEach(r=>{ m[r.agenda_id]=r.respostas; }); lista.forEach(a=>{ if(m[a.id]) a.preconsulta=m[a.id]; }); }catch(e){} }
+    const m={}; (data||[]).forEach(r=>{ m[r.agenda_id]=r.respostas; }); lista.forEach(a=>{ if(m[a.id]) a.preconsulta=m[a.id]; }); }catch(e){}
+  await completarExamesPortal(lista); }
+// exames que o paciente mandou pelo portal para cada consulta (pep_anexos com origem 'portal'); sem a migração, não mostra nada
+let examesPortalOK=true;
+async function completarExamesPortal(lista){
+  if(!examesPortalOK||!ehClinico()||!lista||!lista.length) return;
+  try{ const {data,error}=await sb.from('pep_anexos').select('agenda_id').eq('origem','portal').in('agenda_id',lista.map(a=>a.id));
+    if(error){ if(/origem|agenda_id|42703|PGRST204/i.test(error.message+' '+(error.code||''))) examesPortalOK=false; return; }
+    const n={}; (data||[]).forEach(r=>{ n[r.agenda_id]=(n[r.agenda_id]||0)+1; }); lista.forEach(a=>{ a.exames_portal=n[a.id]||0; }); }catch(e){} }
 function chipPreconsulta(a){
   if(!ehClinico()) return '';
-  if(a.preconsulta_em&&a.preconsulta) return '<button type="button" class="pc-chip" data-pc="'+esc(a.id)+'" title="Ver as respostas">📝 pré-consulta'+(escoresPC(a.preconsulta).some(e=>e.pos)?' ⚠️':'')+'</button>';
-  return ''; }
+  const ex=a.exames_portal&&a.paciente_id?' <button type="button" class="pc-chip" style="background:#e8f1fb;color:#0a6fbd" data-axp="'+esc(a.paciente_id)+'" title="Exames que o paciente enviou pelo portal (ficam em Documentos e exames anexados, na ficha)">📎 '+a.exames_portal+' exame'+(a.exames_portal>1?'s':'')+'</button>':'';
+  if(a.preconsulta_em&&a.preconsulta) return '<button type="button" class="pc-chip" data-pc="'+esc(a.id)+'" title="Ver as respostas">📝 pré-consulta'+(escoresPC(a.preconsulta).some(e=>e.pos)?' ⚠️':'')+'</button>'+ex;
+  return ex.trim(); }
 let pcAtual=null;
 function abrirPreconsulta(a){
   if(!a||!a.preconsulta) return; pcAtual=a; const pc=a.preconsulta;
@@ -2864,7 +2875,41 @@ $('pcm-inserir').onclick=()=>{ const t=document.getElementById('f-s'); if(!t||!p
   const txt=textoPreconsulta(pcAtual.preconsulta,pcAtual.preconsulta_em);
   if(t.value.includes(txt)){ toast('Já está no Subjetivo'); closeM('m-preconsulta'); return; }
   t.value=(t.value.trim()?t.value.replace(/\s+$/,'')+'\n\n':'')+txt; t.dispatchEvent(new Event('input',{bubbles:true})); closeM('m-preconsulta'); toast('Inserido no Subjetivo ✓'); t.focus(); };
-function ligarChipsPC(box,lista){ box.querySelectorAll('[data-pc]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); abrirPreconsulta(lista.find(x=>x.id===b.dataset.pc)); }); }
+function ligarChipsPC(box,lista){ box.querySelectorAll('[data-pc]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); abrirPreconsulta(lista.find(x=>x.id===b.dataset.pc)); });
+  box.querySelectorAll('[data-axp]').forEach(b=>b.onclick=ev=>{ ev.stopPropagation(); abrirPacientePorId(b.dataset.axp,false); }); }
+// ---------- aviso na agenda: pré-consultas e exames que chegaram pelo portal desde a última vez que você viu ----------
+const chaveVistoPortal=()=>'pep_portal_visto_'+(usuarioAtual||'');
+function vistoPortal(){ try{ const v=localStorage.getItem(chaveVistoPortal()); if(v&&!isNaN(Date.parse(v))) return v; }catch(e){} return new Date(Date.now()-3*86400000).toISOString(); }
+async function avisoNovidadesPortal(box){
+  if(!ehClinico()||!box) return;
+  const desde=vistoPortal(), hoje=hojeISO();
+  let qp=sb.from('pep_agenda').select('id,paciente_id,nome,data,hora,profissional_id,preconsulta_em').gt('preconsulta_em',desde).gte('data',addDiasISO(hoje,-1)).neq('status','cancelada').order('preconsulta_em',{ascending:false}).limit(30);
+  if(agendaProf) qp=qp.or('profissional_id.eq.'+agendaProf+',profissional_id.is.null');
+  const [pc,ax]=await Promise.all([qp, examesPortalOK?sb.from('pep_anexos').select('paciente_id,agenda_id,criado_em').eq('origem','portal').gt('criado_em',desde).order('criado_em',{ascending:false}).limit(100):Promise.resolve({data:[]})]);
+  if(ax.error&&/origem|agenda_id|42703|PGRST204/i.test(ax.error.message+' '+(ax.error.code||''))) examesPortalOK=false;
+  const itens={};   // um por consulta (ou por paciente, se o exame não tem consulta)
+  (pc.data||[]).forEach(a=>{ itens[a.id]={ag:a,pc:true,ex:0,em:a.preconsulta_em}; });
+  const exs=ax.error?[]:(ax.data||[]), faltam=[...new Set(exs.map(e=>e.agenda_id).filter(id=>id&&!itens[id]))];
+  let ags={}; if(faltam.length){ const {data}=await sb.from('pep_agenda').select('id,paciente_id,nome,data,hora,profissional_id').in('id',faltam); (data||[]).forEach(a=>{ ags[a.id]=a; }); }
+  exs.forEach(e=>{ const k=e.agenda_id||('p'+e.paciente_id), ag=(e.agenda_id&&(itens[k]?itens[k].ag:ags[e.agenda_id]))||{paciente_id:e.paciente_id};
+    if(agendaProf&&ag.profissional_id&&ag.profissional_id!==agendaProf) return;
+    const it=itens[k]||(itens[k]={ag,pc:false,ex:0,em:e.criado_em}); it.ex++; if(e.criado_em>it.em) it.em=e.criado_em; });
+  const l=Object.values(itens).sort((a,z)=>z.em.localeCompare(a.em)); if(!l.length||!document.body.contains(box)) return;
+  const semNome=[...new Set(l.filter(i=>!i.ag.nome&&i.ag.paciente_id).map(i=>i.ag.paciente_id))];
+  if(semNome.length){ const {data}=await sb.from('pep_pacientes').select('id,nome').in('id',semNome); const nm={}; (data||[]).forEach(p=>{ nm[p.id]=p.nome; }); l.forEach(i=>{ if(!i.ag.nome) i.ag.nome=nm[i.ag.paciente_id]||''; }); }
+  if(!document.body.contains(box)) return;
+  const nPc=l.filter(i=>i.pc).length, nEx=l.reduce((t,i)=>t+i.ex,0);
+  const d=document.createElement('div'); d.className='card'; d.id='ag-novidades'; d.style.cssText='margin:0 0 12px;border-color:#9cc8ef';
+  d.innerHTML='<div class="ch"><span>🔔 Chegou pelo portal: '+[nPc?nPc+' pré-consulta'+(nPc>1?'s':''):'',nEx?nEx+' exame'+(nEx>1?'s':''):''].filter(Boolean).join(' e ')+'</span>'+
+    '<button class="btn ghost sm" id="nov-visto">Marcar como visto</button></div><div class="cb" style="gap:0;padding:0">'+
+    l.slice(0,12).map(i=>'<div class="ped-row"><div class="ped-q">'+esc(fmtDH(i.em))+'<small>'+(i.ag.data?'consulta '+esc(dataBRsimples(i.ag.data))+(i.ag.hora?' '+esc(String(i.ag.hora).slice(0,5)):''):'sem consulta')+'</small></div>'+
+      '<div class="ped-tx"><b>'+esc(i.ag.nome||'Paciente')+'</b><div class="muted">'+[i.pc?'📝 respondeu a pré-consulta':'',i.ex?'📎 enviou '+i.ex+' exame'+(i.ex>1?'s':''):''].filter(Boolean).join(' · ')+'</div></div>'+
+      '<div class="ag-ac">'+(i.ag.paciente_id?'<button class="btn primary sm" data-novp="'+esc(i.ag.paciente_id)+'">Abrir ficha</button>':'')+'</div></div>').join('')+
+    (l.length>12?'<div class="muted" style="padding:8px 12px">e mais '+(l.length-12)+'…</div>':'')+'</div>';
+  box.querySelectorAll('#ag-novidades').forEach(x=>x.remove()); box.prepend(d);
+  d.querySelectorAll('[data-novp]').forEach(b=>b.onclick=()=>abrirPacientePorId(b.dataset.novp,false));
+  d.querySelector('#nov-visto').onclick=()=>{ try{ localStorage.setItem(chaveVistoPortal(),new Date().toISOString()); }catch(e){} d.remove(); toast('Marcado como visto ✓'); };
+}
 // no atendimento: procura a pré-consulta da consulta de hoje (ou de até 2 dias antes/depois) deste paciente
 async function botaoPreconsultaAtendimento(head,p){
   if(!agendaOK||!p||!p.id) return;
@@ -2887,15 +2932,17 @@ async function sha256hex(t){ return [...new Uint8Array(await crypto.subtle.diges
 const fmtDH=t=>new Date(t).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'});
 // guarda uma cópia do PDF enviado para o paciente ver no portal (uma vez por envio)
 async function guardarNoPortal(env,pac,titulo){
-  const r=env&&env.arquivo; if(!r||!r.bytes||!pac||!pac.id||env.portalGuardado||!navigator.onLine) return;
-  if(r.bytes.length>5*1024*1024||!(await verificarPortal())) return;
+  const r=env&&env.arquivo; if(env&&env.portalGuardado) return true;
+  if(!r||!r.bytes||!pac||!pac.id||!navigator.onLine) return false;
+  if(r.bytes.length>5*1024*1024||!(await verificarPortal())) return false;
   env.portalGuardado=true;
-  const u=(await sb.auth.getUser()).data.user; if(!u) return;
+  const u=(await sb.auth.getUser()).data.user; if(!u){ env.portalGuardado=false; return false; }
   const caminho=u.id+'/'+pac.id+'/'+Date.now()+'-'+tokenAleatorio(6)+'.pdf';
   const up=await sb.storage.from('portal-documentos').upload(caminho,new Blob([r.bytes],{type:'application/pdf'}),{contentType:'application/pdf'});
-  if(up.error){ env.portalGuardado=false; return; }
+  if(up.error){ env.portalGuardado=false; return false; }
   const {error}=await sb.from('pep_portal_docs').insert({paciente_id:pac.id,titulo:titulo.slice(0,120),nome_arquivo:String(r.nome||'documento.pdf').slice(0,120),storage_path:caminho});
-  if(error){ env.portalGuardado=false; sb.storage.from('portal-documentos').remove([caminho]).catch(()=>{}); }
+  if(error){ env.portalGuardado=false; sb.storage.from('portal-documentos').remove([caminho]).catch(()=>{}); return false; }
+  return true;
 }
 async function renderCardPortal(card,p){
   card.innerHTML='<div class="ch">🔐 Portal do paciente</div><div class="cb" id="pt-cb"><div class="muted">Carregando…</div></div>';
@@ -5086,7 +5133,8 @@ async function abrirEnviar(entrada){
   if(!(entrada=await pedirSNCR(entrada))) return;
   const docs=Array.isArray(entrada)?entrada.filter(Boolean):[entrada]; if(!docs.length) return;
   const ok=$('sd-ok'); ok.checked=false;
-  ['sd-share','sd-wa-btn','sd-mail-btn','sd-auto-btn'].forEach(i=>$(i).disabled=true);
+  ['sd-share','sd-wa-btn','sd-mail-btn','sd-auto-btn','sd-portal'].forEach(i=>$(i).disabled=true);
+  $('sd-portal').hidden=true; verificarPortal().then(v=>{ if(v) $('sd-portal').hidden=false; }).catch(()=>{});
   $('sd-tel').value=formatarTel(pacienteSel.telefone); $('sd-mail').value=pacienteSel.email||'';
   $('sd-doc').textContent='Preparando o PDF de “'+(docs[0].tituloPrinc||docs[0].titulo)+'”'+(docs.length>1?' (+'+(docs.length-1)+' guia(s))':'')+'…';
   $('sd-dica').textContent='';
@@ -5110,6 +5158,7 @@ async function abrirEnviar(entrada){
 function atualizarBotoesEnvio(){
   const pronto=!!(envioAtual&&envioAtual.arquivo), ok=$('sd-ok').checked;
   $('sd-share').disabled=!(pronto&&ok);
+  $('sd-portal').disabled=!pronto||navigator.onLine===false||!!(envioAtual&&envioAtual.portalGuardado);
   $('sd-wa-btn').disabled=!(pronto&&ok&&telWhats($('sd-tel').value));
   const mailOk=pronto&&ok&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test($('sd-mail').value.trim());
   $('sd-mail-btn').disabled=!mailOk; $('sd-auto-btn').disabled=!mailOk||navigator.onLine===false;
@@ -5129,6 +5178,17 @@ function mascararTel(id){ const e=$(id); if(!e) return; e.setAttribute('inputmod
 function registrarEnvio(canal){ const x=Array.isArray(envioAtual.entrada)?envioAtual.entrada[0]:envioAtual.entrada;
   guardarNoPortal(envioAtual, pacienteSel, String((x&&(x.tituloPrinc||x.titulo))||'Documento')).catch(()=>{});
   registrarAcesso('documento',pacienteSel&&pacienteSel.id,'enviado por '+canal+': '+String((x&&x.titulo)||'').slice(0,60)); }
+$('sd-portal').onclick=async()=>{
+  const env=envioAtual, r=env&&env.arquivo; if(!r||!pacienteSel) return;
+  if(r.bytes.length>5*1024*1024){ toast('Este PDF passa de 5 MB e não cabe no portal.',true); return; }
+  const x=Array.isArray(env.entrada)?env.entrada[0]:env.entrada, btn=$('sd-portal'), rot=btn.textContent;
+  btn.disabled=true; btn.textContent='Guardando…';
+  const okp=await guardarNoPortal(env, pacienteSel, String((x&&(x.tituloPrinc||x.titulo))||'Documento')).catch(()=>false);
+  btn.textContent=rot;
+  if(!okp){ btn.disabled=false; toast('Não consegui guardar no portal. Confira a internet e tente de novo.',true); return; }
+  registrarAcesso('documento',pacienteSel.id,'deixado no portal: '+String((x&&x.titulo)||'').slice(0,60));
+  closeM('m-enviar'); toast('Pronto: o paciente vê o documento em Documentos, no portal ✓');
+};
 $('sd-share').onclick=async()=>{
   const r=envioAtual&&envioAtual.arquivo; if(!r) return;
   const t=textoEnvio(envioAtual.entrada);
@@ -7112,9 +7172,10 @@ function renderAnexos(card,opc){
   const corpo=card.querySelector('.ax-corpo'), inp=card.querySelector('.ax-file'), selTipo=card.querySelector('.ax-tipo'), btnAdd=card.querySelector('.ax-add');
   if(!anexosOK){ corpo.innerHTML='<div class="muted">Para anexar exames e documentos, rode o anexos_schema.sql no Supabase.</div>'; btnAdd.disabled=true; selTipo.disabled=true; return; }
   const listar=async()=>{
-    let q=sb.from('pep_anexos').select('id,tipo,nome_arquivo,mime,tamanho,atendimento_id,criado_em').order('criado_em',{ascending:false});
-    q = atId ? q.eq('atendimento_id',atId) : q.eq('paciente_id',pacienteSel.id);
-    const {data,error}=await q;
+    const consulta=cols=>{ let q=sb.from('pep_anexos').select(cols).order('criado_em',{ascending:false});
+      return atId ? q.eq('atendimento_id',atId) : q.eq('paciente_id',pacienteSel.id); };
+    let {data,error}=await consulta('id,tipo,nome_arquivo,mime,tamanho,atendimento_id,criado_em,origem');
+    if(error&&/origem/i.test(error.message||'')) ({data,error}=await consulta('id,tipo,nome_arquivo,mime,tamanho,atendimento_id,criado_em'));
     if(!card.isConnected) return;
     if(error){ corpo.innerHTML='<div class="muted">Não consegui listar: '+esc(error.message)+'</div>'; return; }
     const l=data||[];
@@ -7122,7 +7183,7 @@ function renderAnexos(card,opc){
     corpo.innerHTML='<table><tbody>'+l.map(x=>{
       const pdf=/pdf/i.test(x.mime||'')||/\.pdf$/i.test(x.nome_arquivo||'');
       const img=/^image\//i.test(x.mime||'')||/\.(jpe?g|png|webp|gif)$/i.test(x.nome_arquivo||'');
-      return '<tr><td style="width:30px">'+(pdf?'📄':'🖼️')+'</td><td><b>'+esc(TIPOS_ANEXO[x.tipo]||x.tipo)+'</b>'+
+      return '<tr><td style="width:30px">'+(pdf?'📄':'🖼️')+'</td><td><b>'+esc(TIPOS_ANEXO[x.tipo]||x.tipo)+'</b>'+(x.origem==='portal'?' <span class="chip" title="O paciente mandou pelo portal, antes da consulta">enviado pelo paciente</span>':'')+
         '<div class="muted" style="font-size:12px">'+esc(x.nome_arquivo)+' · '+Math.max(1,Math.round((x.tamanho||0)/1024))+' KB · '+esc(dataHoraBR(x.criado_em))+'</div></td>'+
         '<td style="white-space:nowrap;text-align:right">'+(pdf?'<button class="btn ghost sm" data-ex="'+esc(x.id)+'" title="Ler os valores do laudo (PDF com texto)">Ler exames</button> ':'')+
         (img?'<button class="btn ghost sm" data-ocr="'+esc(x.id)+'" title="Ler os valores da foto do laudo (OCR, no aparelho)">Ler exames (OCR)</button> ':'')+

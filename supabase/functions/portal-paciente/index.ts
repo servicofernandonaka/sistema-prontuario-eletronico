@@ -85,4 +85,10 @@ Deno.serve((req) => handle(req, {
   conciliacoesDoPaciente: async (pac) => { const { data, error } = await admin.from("pep_conciliacoes").select("id,criado_em,agenda_id").eq("paciente_id", pac).order("criado_em", { ascending: false }).limit(20);
     if (error) throw error; return data ?? []; },
   inserirConciliacao: async (row) => { const { error } = await admin.from("pep_conciliacoes").insert(row); if (error) throw error; },
+  // pré-consulta: exames enviados pelo paciente ficam junto dos anexos da ficha (só profissionais leem; o paciente vê só nome e data)
+  examesDoPaciente: async (pac) => { const { data, error } = await admin.from("pep_anexos").select("id,agenda_id,nome_arquivo,tipo,criado_em")
+    .eq("paciente_id", pac).eq("origem", "portal").order("criado_em", { ascending: false }).limit(200); if (error) throw error; return data ?? []; },
+  inserirAnexo: async (row) => { const { data, error } = await admin.from("pep_anexos").insert(row).select("id").single(); if (error) throw error; return data.id; },
+  removerAnexo: async (id, pac) => { const { data, error } = await admin.from("pep_anexos").delete().eq("id", id).eq("paciente_id", pac).eq("origem", "portal").select("id");
+    if (error) throw error; return (data ?? []).length > 0; },
 }));

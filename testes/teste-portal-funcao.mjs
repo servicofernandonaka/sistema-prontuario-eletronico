@@ -45,7 +45,11 @@ const deps = { env: {}, agora: () => AGORA, aleatorio: (n) => new Uint8Array(n).
   agendasAtivas: async () => agendasTeste,
   nomesProfissionais: async (ids) => Object.fromEntries(ids.filter((i) => i === OUTRO).map((i) => [i, "Dra. Outra"])),
   ocupados: async (o, de, ate) => db.agenda.filter((x) => x.profissional_id === o && x.data >= de && x.data <= ate && x.status !== "cancelada"),
-  inserirConsulta: async (r) => { db.agenda.push({ id: "n" + ++seq, preconsulta_em: null, ...r }); return { ok: true }; } };
+  inserirConsulta: async (r) => { db.agenda.push({ id: "n" + ++seq, preconsulta_em: null, ...r }); return { ok: true }; },
+  examesDoPaciente: async (pac) => { if (db.semColunaOrigem) throw new Error("column origem does not exist");
+    return (db.anexos || []).filter((x) => x.paciente_id === pac && x.origem === "portal").map(({ id, agenda_id, nome_arquivo, tipo, criado_em }) => ({ id, agenda_id, nome_arquivo, tipo, criado_em })); },
+  inserirAnexo: async (r) => { const id = "ax" + ++seq; (db.anexos ||= []).push({ id, ...r }); return id; },
+  removerAnexo: async (id, pac) => { const i = (db.anexos || []).findIndex((x) => x.id === id && x.paciente_id === pac && x.origem === "portal"); if (i < 0) return false; db.anexos.splice(i, 1); return true; } };
 const UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36";
 const chamar = async (corpo) => { const r = await handle(new Request("https://x/", { method: "POST", headers: { "user-agent": UA }, body: JSON.stringify(corpo) }), deps); return { s: r.status, j: await r.json() }; };
 
@@ -200,4 +204,40 @@ ok(r.s === 200 && db.espera[0].origem === "portal" && db.espera[0].profissional_
 r = await chamar({ acao: "espera_entrar", sessao: S9 }); ok(r.s === 409, "não entra duas vezes");
 r = await chamar({ acao: "inicio", sessao: S9 }); ok(r.j.espera.length === 1 && r.j.espera[0].medico === "Dra. Outra", "vê que está na lista");
 r = await chamar({ acao: "espera_sair", sessao: S9, id: db.espera[0].id }); ok(r.s === 200 && db.espera[0].status === "removido", "sai da lista");
+
+// pré-consulta: exames enviados pelo paciente
+{
+  db.agenda.push({ id: "gx", profissional_id: DR, paciente_id: "p1", data: "2027-03-10", hora: "09:00", duracao_min: 30, status: "marcada", tipo: "Consulta", preconsulta_em: null },
+                 { id: "gy", profissional_id: DR, paciente_id: "p2", data: "2027-03-10", hora: "10:00", duracao_min: 30, status: "marcada", tipo: "Consulta", preconsulta_em: null },
+                 { id: "gz", profissional_id: DR, paciente_id: "p1", data: "2026-01-10", hora: "10:00", duracao_min: 30, status: "atendida", tipo: "Consulta", preconsulta_em: null });
+  const pdf = "data:application/pdf;base64," + Buffer.from("%PDF-1.4\n" + "x".repeat(200)).toString("base64");
+  const jpg = "data:image/jpeg;base64," + Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(300, 1)]).toString("base64");
+  db.semColunaOrigem = true;
+  r = await chamar({ acao: "inicio", sessao: S9 }); ok(r.s === 200 && r.j.exames_ok === false && !("exames" in r.j.proximas[0]), "exames: sem a migração o portal abre normal e esconde o envio");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "hemograma.pdf", conteudo: pdf }); ok(r.s === 503, "exames: sem a migração recusa sem quebrar");
+  db.semColunaOrigem = false;
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "C:\\fotos\\hemograma.pdf", tipo: "exame_lab", conteudo: pdf });
+  const ax = db.anexos[0];
+  ok(r.s === 200 && ax.origem === "portal" && ax.agenda_id === "gx" && ax.paciente_id === "p1" && ax.nome_arquivo === "hemograma.pdf" && ax.mime === "application/pdf" && ax.conteudo === pdf && ax.atendimento_id === null,
+    "exames: PDF vai para os anexos da ficha, ligado à consulta, sem o caminho do aparelho");
+  ok(db.log.at(-1).acao === "enviou um exame" && db.log.at(-1).detalhe.includes("10/03"), "exames: fica no histórico do portal");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "foto", tipo: "laudo", conteudo: jpg }); ok(r.s === 200 && db.anexos[1].nome_arquivo === "foto.jpg" && db.anexos[1].tipo === "laudo", "exames: foto JPEG aceita, com extensão certa");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "x.pdf", tipo: "qualquer", conteudo: pdf }); ok(r.s === 200 && db.anexos[2].tipo === "exame_lab", "exames: tipo desconhecido vira exame de laboratório");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "falso.pdf", conteudo: "data:application/pdf;base64," + Buffer.from("<html>" + "x".repeat(200)).toString("base64") });
+  ok(r.s === 400 && r.j.erro === "tipo_de_arquivo", "exames: recusa arquivo que diz ser PDF mas não é");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "v.html", conteudo: "data:text/html;base64,PGh0bWw+" }); ok(r.s === 400, "exames: só PDF e imagem");
+  const grande = "data:application/pdf;base64," + Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(5 * 1024 * 1024)]).toString("base64");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "g.pdf", conteudo: grande }); ok(r.s === 400 && r.j.erro === "arquivo_grande", "exames: limite de 5 MB");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gy", nome: "a.pdf", conteudo: pdf }); ok(r.s === 404, "exames: não envia para consulta de outro paciente");
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gz", nome: "a.pdf", conteudo: pdf }); ok(r.s === 409, "exames: não envia para consulta que já passou");
+  for (let i = 0; i < 7; i++) await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "e" + i + ".pdf", conteudo: pdf });
+  r = await chamar({ acao: "exame_enviar", sessao: S9, id: "gx", nome: "11.pdf", conteudo: pdf }); ok(r.s === 429 && db.anexos.length === 10, "exames: até 10 arquivos por consulta");
+  r = await chamar({ acao: "inicio", sessao: S9 }); const cx = r.j.proximas.find((c) => c.id === "gx");
+  ok(r.j.exames_ok === true && cx.exames.length === 10 && cx.exames[0].nome && !("conteudo" in cx.exames[0]), "exames: paciente vê a lista (nome e data), sem o conteúdo");
+  r = await chamar({ acao: "exame_remover", sessao: S9, exame_id: db.anexos[1].id }); ok(r.s === 200 && db.anexos.length === 9, "exames: tira um que enviou por engano");
+  db.anexos.push({ id: "axd", paciente_id: "p1", origem: null, agenda_id: null, nome_arquivo: "do médico.pdf", tipo: "laudo", criado_em: "2026-01-01" });
+  r = await chamar({ acao: "exame_remover", sessao: S9, exame_id: "axd" }); ok(r.s === 404 && db.anexos.some((x) => x.id === "axd"), "exames: não apaga anexo posto pela equipe");
+  db.anexos.push({ id: "axv", paciente_id: "p1", origem: "portal", agenda_id: "gz", nome_arquivo: "antigo.pdf", tipo: "exame_lab", criado_em: "2026-01-05" });
+  r = await chamar({ acao: "exame_remover", sessao: S9, exame_id: "axv" }); ok(r.s === 409, "exames: depois da consulta o exame fica no prontuário");
+}
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);

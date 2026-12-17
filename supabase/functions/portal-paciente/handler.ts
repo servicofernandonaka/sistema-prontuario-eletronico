@@ -20,6 +20,9 @@
 //   medida   {sessao, tipo, ...valores, medido_em?, observacao?} → registra uma medida; devolve orientação se estiver fora do normal
 //   conciliacao {sessao}                            → remédios de uso contínuo prescritos no último ano + próxima consulta
 //   conciliacao_enviar {sessao, itens, outros?, observacao?, agenda_id?} → paciente conta como está tomando
+//   exame_enviar  {sessao, id, tipo?, nome, conteudo} → pré-consulta: envia um exame (PDF ou foto, até 5 MB) de uma consulta DELE ainda por vir;
+//                                                    vai para pep_anexos (origem 'portal'), na ficha, onde só os profissionais veem
+//   exame_remover {sessao, exame_id}                → tira um exame que ELE enviou, enquanto a consulta não passou
 // Toda ação do paciente fica registrada em pep_portal_log (data, ação, resumo) para o médico ver na ficha.
 import { normalizarCfg, horariosDoDia, agoraSP, sha256, normalizarPreconsulta } from "../agenda-publica/handler.ts";
 
@@ -80,7 +83,36 @@ export type Deps = {
   remediosContinuos: (paciente: string, desde: string) => Promise<ItemPrescrito[]>;
   conciliacoesDoPaciente: (paciente: string) => Promise<{ id: string; criado_em: string; agenda_id: string | null }[]>;
   inserirConciliacao: (row: Record<string, unknown>) => Promise<void>;
+  // pré-consulta: exames enviados pelo paciente (pep_anexos com origem 'portal'); falha se a migração ainda não rodou
+  examesDoPaciente: (paciente: string) => Promise<ExameEnviado[]>;
+  inserirAnexo: (row: Record<string, unknown>) => Promise<string>;                 // devolve o id
+  removerAnexo: (id: string, paciente: string) => Promise<boolean>;                // só apaga se for do paciente e veio do portal
 };
+export type ExameEnviado = { id: string; agenda_id: string | null; nome_arquivo: string; tipo: string; criado_em: string };
+export const TIPOS_EXAME: Record<string, string> = { exame_lab: "Exame de laboratório", laudo: "Exame de imagem ou laudo", documento: "Receita ou outro documento" };
+export const MAX_EXAME_BYTES = 5 * 1024 * 1024, MAX_EXAMES_CONSULTA = 10;
+// confere o arquivo pelo conteúdo (não só pelo nome): PDF, JPEG, PNG ou WebP em data URL base64
+export function lerArquivo(conteudo: unknown): { mime: string; bytes: number } | { erro: string } {
+  const m = /^data:(application\/pdf|image\/jpeg|image\/png|image\/webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(String(conteudo || ""));
+  if (!m) return { erro: "tipo_de_arquivo" };
+  const b64 = m[2], bytes = Math.floor(b64.length * 3 / 4) - (b64.endsWith("==") ? 2 : b64.endsWith("=") ? 1 : 0);
+  if (bytes > MAX_EXAME_BYTES) return { erro: "arquivo_grande" };
+  if (bytes < 64) return { erro: "arquivo_vazio" };
+  let ini = ""; try { ini = atob(b64.slice(0, 24)); } catch { return { erro: "tipo_de_arquivo" }; }
+  const c = (i: number) => ini.charCodeAt(i);
+  const ok = m[1] === "application/pdf" ? ini.startsWith("%PDF-")
+    : m[1] === "image/jpeg" ? c(0) === 0xff && c(1) === 0xd8 && c(2) === 0xff
+    : m[1] === "image/png" ? ini.startsWith("\x89PNG")
+    : ini.startsWith("RIFF") && ini.slice(8, 12) === "WEBP";
+  return ok ? { mime: m[1], bytes } : { erro: "tipo_de_arquivo" };
+}
+const EXT: Record<string, string> = { "application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp" };
+export function nomeArquivo(nome: unknown, mime: string): string {
+  let n = String(nome || "").split(/[\\/]/).pop()!.replace(/[\u0000-\u001f\u007f<>:"|?*]/g, "").replace(/\s+/g, " ").trim().slice(0, 90);
+  if (!n) n = mime === "application/pdf" ? "exame" : "foto do exame";
+  const ext = EXT[mime] || ""; if (!n.toLowerCase().endsWith(ext) && !(mime === "image/jpeg" && /\.jpeg$/i.test(n))) n = n.replace(/\.[a-z0-9]{1,5}$/i, "") + ext;
+  return n;
+}
 
 const ATIVAS = ["solicitada", "marcada", "confirmada"];
 const DIA = 86400_000, SESSAO_DIAS = 90, MAX_TENTATIVAS = 5;
@@ -298,10 +330,13 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     await nomear([...cs.map((x) => x.profissional_id), ...docsRaw.map((x) => x.owner_id)]);
     const docs = docsRaw.map((x) => ({ id: x.id, titulo: x.titulo, criado_em: x.criado_em, baixado: !!x.baixado_em, medico: (x.owner_id && nomes[x.owner_id]) || "" }));
     const uma = ags.length === 1 ? ags[0].cfg : null;
-    return json(d, 200, { ok: true, nome: primeiroNome(p.nome), medico: uma?.nome_publico || "", agendamento: ags.length > 0,
+    let exs: ExameEnviado[] | null = null; try { exs = await d.examesDoPaciente(p.id); } catch { exs = null; }   // null = ainda não ligado no banco
+    const comExames = (v: ReturnType<typeof vistaConsulta>) => exs ? { ...v, exames: exs.filter((e) => e.agenda_id === v.id)
+      .map((e) => ({ id: e.id, nome: e.nome_arquivo, tipo: e.tipo, criado_em: e.criado_em })) } : v;
+    return json(d, 200, { ok: true, nome: primeiroNome(p.nome), exames_ok: !!exs, medico: uma?.nome_publico || "", agendamento: ags.length > 0,
       agendas: ags.map((a) => ({ slug: a.slug, medico: a.cfg.nome_publico, modo: a.cfg.modo, duracao_min: a.cfg.duracao_min })),
       modo: uma?.modo || "aprovar", duracao_min: uma?.duracao_min || 30,
-      proximas: prox.map(vistaConsulta), anteriores: ant.map(vistaConsulta), documentos: docs, acessos: (await d.acessos(p.id)).slice(0, 30),
+      proximas: prox.map(vistaConsulta).map(comExames), anteriores: ant.map(vistaConsulta), documentos: docs, acessos: (await d.acessos(p.id)).slice(0, 30),
       ...(await extrasInicio(d, p.id, nomes)) });
   }
 
@@ -443,6 +478,33 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     await d.inserirConciliacao({ paciente_id: p.id, agenda_id: ag ? ag.id : null, itens: unicos, outros: outros || null, observacao: obs || null, criado_em: agoraISO });
     const dif = unicos.filter((i: any) => i.status !== "igual").length;
     await log("conferiu os remédios", dif ? dif + " diferença(s)" : (outros ? "contou outros remédios" : "toma tudo como prescrito"));
+    return json(d, 200, { ok: true });
+  }
+
+  // ---------- pré-consulta: exames que o paciente manda antes da consulta ----------
+  if (acao === "exame_enviar") {
+    const x = (await minhas()).find((c) => c.id === String(b?.id || ""));
+    if (!x) return json(d, 404, { erro: "consulta_nao_encontrada" });
+    if (!ATIVAS.includes(x.status) || passou(x)) return json(d, 409, { erro: "consulta_encerrada" });
+    const arq = lerArquivo(b?.conteudo); if ("erro" in arq) return json(d, 400, { erro: arq.erro });
+    const tipo = TIPOS_EXAME[String(b?.tipo || "")] ? String(b.tipo) : "exame_lab";
+    let exs: ExameEnviado[]; try { exs = await d.examesDoPaciente(p.id); } catch { return json(d, 503, { erro: "indisponivel" }); }
+    if (exs.filter((e) => e.agenda_id === x.id).length >= MAX_EXAMES_CONSULTA) return json(d, 429, { erro: "limite_arquivos" });
+    if (exs.filter((e) => agoraMs - Date.parse(e.criado_em) < DIA).length >= 3 * MAX_EXAMES_CONSULTA) return json(d, 429, { erro: "limite_arquivos" });
+    const nome = nomeArquivo(b?.nome, arq.mime);
+    const id = await d.inserirAnexo({ paciente_id: p.id, atendimento_id: null, tipo, nome_arquivo: nome, mime: arq.mime, tamanho: arq.bytes,
+      conteudo: String(b.conteudo), origem: "portal", agenda_id: x.id, criado_em: agoraISO });
+    await log("enviou um exame", nome.slice(0, 60) + " · consulta de " + dataBR(x.data) + (x.hora ? " " + String(x.hora).slice(0, 5) : ""));
+    return json(d, 200, { ok: true, exame: { id, nome, tipo, criado_em: agoraISO } });
+  }
+  if (acao === "exame_remover") {
+    let exs: ExameEnviado[]; try { exs = await d.examesDoPaciente(p.id); } catch { return json(d, 503, { erro: "indisponivel" }); }
+    const e = exs.find((y) => y.id === String(b?.exame_id || ""));
+    if (!e) return json(d, 404, { erro: "exame_nao_encontrado" });
+    const x = (await minhas()).find((c) => c.id === e.agenda_id);
+    if (!x || !ATIVAS.includes(x.status) || passou(x)) return json(d, 409, { erro: "consulta_encerrada" });   // depois da consulta, fica no prontuário
+    if (!(await d.removerAnexo(e.id, p.id))) return json(d, 404, { erro: "exame_nao_encontrado" });
+    await log("tirou um exame que tinha enviado", e.nome_arquivo.slice(0, 60));
     return json(d, 200, { ok: true });
   }
 
