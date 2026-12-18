@@ -11,7 +11,7 @@ const BASE = sandbox(env) ? "https://api-sandbox.asaas.com/v3" : "https://api.as
 const COLS = "id,profissional_id,paciente_id,nome,telefone,data,hora,status,modalidade,valor,pagamento_status,asaas_cobranca_id,asaas_cliente_id,pix_tentativas,pago_em,valor_pago,link_video,dados_paciente";
 
 Deno.serve((req) => handle(req, {
-  env, agora: () => Date.now(), aleatorio: (n) => crypto.getRandomValues(new Uint8Array(n)),
+  env, agora: () => Date.now(), aleatorio: (n) => crypto.getRandomValues(new Uint8Array(n)), esperar: (ms) => new Promise((r) => setTimeout(r, ms)),
   asaas: async (metodo, caminho, corpo) => {
     const r = await fetch(BASE + caminho, { method: metodo, signal: AbortSignal.timeout(15000), headers: { "access_token": env.ASAAS_API_KEY || "",
       "content-type": "application/json", "user-agent": "PEP-Clinico" }, ...(corpo !== undefined && metodo !== "GET" ? { body: JSON.stringify(corpo) } : {}) });

@@ -19,7 +19,7 @@ export type Asaas = (metodo: "GET" | "POST" | "DELETE", caminho: string, corpo?:
 export type Quem = { id: string; papel: string | null; mfa: boolean; veAgenda: (id: string) => Promise<boolean> };
 export type Deps = {
   env: { ASAAS_API_KEY?: string; ASAAS_AMBIENTE?: string; ALLOWED_ORIGIN?: string; FUNC_URL?: string };
-  agora: () => number; aleatorio: (n: number) => Uint8Array;
+  agora: () => number; aleatorio: (n: number) => Uint8Array; esperar?: (ms: number) => Promise<void>;
   asaas: Asaas;
   sistema: (chave: string) => Promise<string | null>;
   porHash: (h: string) => Promise<Linha | null>;
@@ -71,10 +71,16 @@ export function patchDoPagamento(l: Linha, sinal: string, pay: any, deps: Deps):
   return null;
 }
 
-async function qrDaCobranca(deps: Deps, id: string) {
-  const q = await deps.asaas("GET", `/payments/${encodeURIComponent(id)}/pixQrCode`);
-  if (q.status !== 200 || !q.json?.payload) return null;
-  return { qr: q.json.encodedImage || null, copia_e_cola: q.json.payload, expira: q.json.expirationDate || null };
+// o QR Code pode demorar um instante para ficar pronto logo depois de criar a cobrança: tenta até 3 vezes
+async function qrDaCobranca(deps: Deps, id: string, falha?: { erro?: string }) {
+  for (let i = 0; i < 3; i++) {
+    if (i) await (deps.esperar ? deps.esperar(1500 * i) : Promise.resolve());
+    const q = await deps.asaas("GET", `/payments/${encodeURIComponent(id)}/pixQrCode`);
+    if (q.status === 200 && q.json?.payload) return { qr: q.json.encodedImage || null, copia_e_cola: q.json.payload, expira: q.json.expirationDate || null };
+    const desc = Array.isArray(q.json?.errors) ? q.json.errors.map((e: any) => String(e?.description || "")).filter(Boolean).join(" ").slice(0, 300) : "";
+    if (falha) falha.erro = `${q.status}${desc ? ": " + desc : ""}`;
+  }
+  return null;
 }
 function erroAsaas(deps: Deps, r: { status: number; json: any }) {
   const desc = Array.isArray(r.json?.errors) ? r.json.errors.map((e: any) => String(e?.description || "")).filter(Boolean).join(" ").slice(0, 300) : "";
@@ -126,8 +132,9 @@ async function gerarPix(deps: Deps, l: Linha, cpfCorpo: unknown) {
   await deps.atualizar(l.id, { asaas_cobranca_id: cob.json.id, asaas_cliente_id: cliente, pix_gerado_em: new Date(deps.agora()).toISOString(),
     pix_tentativas: (l.pix_tentativas || 0) + 1, ...(l.pagamento_status === "vencido" ? { pagamento_status: l.modalidade === "teleconsulta" ? "aguardando" : "opcional" } : {}),
     ...(soDigitos(dp.cpf) ? {} : { dados_paciente: { ...dp, cpf } }) });
-  const qr = await qrDaCobranca(deps, cob.json.id);
-  if (!qr) return json(deps, 502, { erro: "qr_indisponivel" });
+  const falha: { erro?: string } = {};
+  const qr = await qrDaCobranca(deps, cob.json.id, falha);
+  if (!qr) return json(deps, 502, { erro: "qr_indisponivel", detalhe: falha.erro || null });
   return json(deps, 200, { ok: true, valor, ...qr });
 }
 
