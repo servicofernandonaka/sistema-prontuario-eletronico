@@ -229,7 +229,11 @@ function abaConsultas() {
     var it = el("div", null, "it"); it.appendChild(el("div", dataLonga(c.data) + (c.hora ? " · " + c.hora : ""), "q"));
     if (c.medico || c.tipo) it.appendChild(el("div", [c.medico, c.tipo].filter(Boolean).join(" · "), "s"));
     var st = ST[c.status] || [c.status, ""]; it.appendChild(el("span", st[0], "tag " + st[1]));
+    if (c.modalidade === "teleconsulta") it.appendChild(el("span", "🎥 Teleconsulta", "tag"));
+    if (c.pagamento === "pago" || c.pagamento === "pago_no_local") it.appendChild(el("span", "💳 Pago", "tag ok"));
+    else if (c.valor && /^(aguardando|vencido)$/.test(c.pagamento || "")) it.appendChild(el("span", "💳 Pix pendente · " + reais(c.valor), "tag warn"));
     var acoes = el("div", null, "duas");
+    if (c.pode_abrir) { var bpg = el("button", c.pode_pagar ? "💳 Pagar com Pix · " + reais(c.valor) : "🎥 Abrir a teleconsulta", "verde"); bpg.onclick = function () { abrirPagina(c, bpg); }; acoes.appendChild(bpg); }
     if (c.status === "marcada") { var bc = el("button", "✔ Confirmar presença", "verde"); bc.onclick = function () { agir(c, "confirmar", bc); }; acoes.appendChild(bc); }
     var bp = el("button", c.preconsulta ? "📝 Pré-consulta ✓" : "📝 Pré-consulta", "sec"); bp.onclick = function () { preconsulta(c); }; acoes.appendChild(bp);
     if (dados.exames_ok) { var ne = (c.exames || []).length, be = el("button", ne ? "📎 Exames enviados (" + ne + ")" : "📎 Enviar exames", "sec"); be.onclick = function () { telaExames(c); }; acoes.appendChild(be); }
@@ -245,6 +249,13 @@ function abaConsultas() {
     bd.appendChild(box);
   }
   bd.appendChild(sair());
+}
+function abrirPagina(c, btn) {
+  btn.disabled = true;
+  chamar("pagar", { id: c.id }).then(function (r) {
+    if (r.s === 200 && r.j.ok && r.j.token) { location.href = "consulta.html#" + r.j.token; return; }
+    btn.disabled = false; alert({ aguardando_confirmacao: "O consultório ainda vai confirmar este horário. Depois disso você pode pagar.", consulta_encerrada: "Esta consulta já foi encerrada.", sem_cobranca: "Esta consulta não tem pagamento pelo portal." }[r.j.erro] || "Não foi possível agora. Tente de novo.");
+  }).catch(function (e) { btn.disabled = false; if (e.message !== "sessao") semRede(); });
 }
 function agir(c, op, btn) {
   btn.disabled = true;
@@ -374,13 +385,28 @@ function abaMarcar() {
     function montar() {
       limpa(form); form.hidden = false;
       form.appendChild(el("h2", "📅 " + dataLonga(sel.data) + " às " + sel.hora));
+      var mods = agEscolhida.modalidades || [], modSel = mods[0] || null;
+      if (mods.length > 1) {
+        form.appendChild(el("label", "Tipo de consulta", "f")); var lmod = el("div", null, "horas");
+        mods.forEach(function (m, i) { var bm = el("button", (m.tipo === "teleconsulta" ? "🎥 Teleconsulta" : "🏥 Presencial") + (m.valor ? " · " + reais(m.valor) : "")); bm.type = "button"; if (!i) bm.classList.add("on");
+          bm.onclick = function () { Array.prototype.forEach.call(lmod.children, function (x) { x.classList.remove("on"); }); bm.classList.add("on"); modSel = m; aviso(); }; lmod.appendChild(bm); });
+        form.appendChild(lmod);
+      }
+      var avPix = el("p", "", "nota"); form.appendChild(avPix);
+      function aviso() { avPix.textContent = !modSel || modSel.pix === "nao" ? (modSel && modSel.valor ? "Valor: " + reais(modSel.valor) + ", pago no dia." : "")
+        : modSel.pix === "obrigatorio" ? "Valor: " + reais(modSel.valor) + ". O pagamento é por Pix, depois que a consulta for marcada; a sala de vídeo abre depois do pagamento. Se a consulta não acontecer, você remarca ou recebe o valor de volta."
+        : "Valor: " + reais(modSel.valor) + ". Você pode pagar por Pix antes ou pagar no dia."; avPix.hidden = !avPix.textContent; }
+      aviso();
       var lm = el("label", "Motivo (opcional)", "f"); lm.htmlFor = "motivo"; form.appendChild(lm);
       var mo = el("input", null, "f"); mo.id = "motivo"; mo.maxLength = 200; mo.style.fontSize = "16px"; mo.style.letterSpacing = "0"; form.appendChild(mo);
       var msg = el("div", "", "msg"); form.appendChild(msg);
       var ok = el("button", modo === "aprovar" ? "Pedir este horário" : "Marcar este horário", "verde"); form.appendChild(ok);
       ok.onclick = function () { ok.disabled = true;
-        chamar("marcar", { slug: agEscolhida.slug, data: sel.data, hora: sel.hora, motivo: mo.value }).then(function (r2) {
-          if (r2.s === 200 && r2.j.ok) { alert(r2.j.status === "solicitada" ? "Pedido enviado! O consultório vai confirmar pelo WhatsApp." : "Consulta marcada!"); abaAtual = "consultas"; carregar(); return; }
+        chamar("marcar", { slug: agEscolhida.slug, data: sel.data, hora: sel.hora, motivo: mo.value, modalidade: modSel ? modSel.tipo : undefined }).then(function (r2) {
+          if (r2.s === 200 && r2.j.ok) {
+            if (r2.j.status !== "solicitada" && r2.j.token && r2.j.pix === "obrigatorio") { alert("Consulta marcada! Agora faça o Pix para garantir o horário."); location.href = "consulta.html#" + r2.j.token; return; }
+            if (r2.j.status !== "solicitada" && r2.j.token && r2.j.pix === "opcional" && confirm("Consulta marcada! Quer pagar agora por Pix? Se preferir, pague no dia.")) { location.href = "consulta.html#" + r2.j.token; return; }
+            alert(r2.j.status === "solicitada" ? "Pedido enviado! O consultório vai confirmar pelo WhatsApp." + (r2.j.pix !== "nao" && r2.j.pix ? " Depois disso, o pagamento por Pix aparece aqui no portal." : "") : "Consulta marcada!"); abaAtual = "consultas"; carregar(); return; }
           ok.disabled = false;
           msg.textContent = { horario_indisponivel: "Esse horário acabou de ser ocupado. Escolha outro.", limite_consultas: "Você já tem 2 consultas marcadas. Para outra, fale com o consultório." }[r2.j.erro] || "Não foi possível agora. Tente de novo.";
         }).catch(function (e) { ok.disabled = false; if (e.message !== "sessao") semRede(); }); };

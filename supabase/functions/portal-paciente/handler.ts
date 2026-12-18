@@ -10,7 +10,8 @@
 //   inicio   {sessao}                               → nome, consultas, documentos, acessos, agendamento
 //   consulta {sessao, id, op: confirmar|cancelar}   → confirma ou cancela uma consulta DELE
 //   preconsulta {sessao, id, respostas, aceite}     → envia a pré-consulta de uma consulta DELE
-//   horarios {sessao, de?, ate?}  |  marcar {sessao, data, hora, motivo?}
+//   horarios {sessao, de?, ate?}  |  marcar {sessao, data, hora, motivo?, modalidade?} (valor e Pix como no link de agendamento)
+//   pagar    {sessao, id}                           → link novo da página da consulta (Pix e, na teleconsulta, o vídeo)
 //   documento {sessao, id}                          → link temporário (60 s) para baixar um documento DELE
 //   sair     {sessao}                               → desconecta este aparelho
 //   informe  {sessao, ano}                          → informe de pagamentos do ano (recibos), um por profissional
@@ -24,13 +25,14 @@
 //                                                    vai para pep_anexos (origem 'portal'), na ficha, onde só os profissionais veem
 //   exame_remover {sessao, exame_id}                → tira um exame que ELE enviou, enquanto a consulta não passou
 // Toda ação do paciente fica registrada em pep_portal_log (data, ação, resumo) para o médico ver na ficha.
-import { normalizarCfg, horariosDoDia, agoraSP, sha256, normalizarPreconsulta } from "../agenda-publica/handler.ts";
+import { normalizarCfg, horariosDoDia, agoraSP, sha256, normalizarPreconsulta, modalidades } from "../agenda-publica/handler.ts";
 
 export type Paciente = { id: string; nome: string | null; data_nascimento: string | null; cpf: string | null; telefone: string | null };
 export type Convite = { id: string; owner_id: string; paciente_id: string; expira_em: string; usado_em: string | null; tentativas: number; bloqueado: boolean };
 export type Sessao = { id: string; owner_id: string; paciente_id: string; expira_em: string; ultimo_uso: string; revogada: boolean };
 export type Consulta = { id: string; profissional_id: string | null; paciente_id: string | null; data: string; hora: string | null; duracao_min: number | null;
-  status: string; tipo: string | null; preconsulta_em: string | null };
+  status: string; tipo: string | null; preconsulta_em: string | null;
+  modalidade?: string | null; valor?: number | string | null; pagamento_status?: string | null };
 export type Recibo = { id: string; profissional_id: string; numero: number; data: string; valor: number | string; referente: string; forma_pagamento: string | null;
   paciente_nome: string; paciente_cpf: string | null; pagador_nome: string | null; pagador_cpf: string | null; prof_nome: string; prof_cpf: string; prof_crm: string | null; prof_uf_crm: string | null; cancelado: boolean };
 export type PacienteBusca = { id: string; nome: string | null; cpf: string | null; email: string | null; owner: string | null };
@@ -115,6 +117,7 @@ export function nomeArquivo(nome: unknown, mime: string): string {
 }
 
 const ATIVAS = ["solicitada", "marcada", "confirmada"];
+const PAGAVEIS = ["aguardando", "opcional", "vencido"];
 const DIA = 86400_000, SESSAO_DIAS = 90, MAX_TENTATIVAS = 5;
 const b64url = (u: Uint8Array) => btoa(String.fromCharCode(...u)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const cors = (d: Deps) => ({ "Access-Control-Allow-Origin": d.env.ALLOWED_ORIGIN || "*", "Access-Control-Allow-Headers": "authorization, apikey, content-type, x-client-info",
@@ -316,7 +319,10 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
   };
   const passou = (x: Consulta) => absMin(x.data, hhmm(x.hora) ?? 0) + (x.duracao_min || 30) < absMin(agora.data, agora.min);
   const vistaConsulta = (x: Consulta) => ({ id: x.id, data: x.data, hora: x.hora ? String(x.hora).slice(0, 5) : null, duracao_min: x.duracao_min || 30,
-    status: x.status, tipo: x.tipo, preconsulta: !!x.preconsulta_em, passada: passou(x), medico: (x.profissional_id && nomes[x.profissional_id]) || "" });
+    status: x.status, tipo: x.tipo, preconsulta: !!x.preconsulta_em, passada: passou(x), medico: (x.profissional_id && nomes[x.profissional_id]) || "",
+    modalidade: x.modalidade || "presencial", valor: Number(x.valor) > 0 ? Number(x.valor) : null, pagamento: x.pagamento_status || null,
+    pode_pagar: Number(x.valor) > 0 && PAGAVEIS.includes(String(x.pagamento_status)) && ["marcada", "confirmada"].includes(x.status) && !passou(x),
+    pode_abrir: (x.modalidade === "teleconsulta" || (Number(x.valor) > 0 && PAGAVEIS.includes(String(x.pagamento_status)))) && ["marcada", "confirmada"].includes(x.status) && !passou(x) });
 
   if (acao === "sair") { await d.atualizarSessao(s.id, { revogada: true }); await log("desconectou este aparelho"); return json(d, 200, { ok: true }); }
 
@@ -334,7 +340,7 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     const comExames = (v: ReturnType<typeof vistaConsulta>) => exs ? { ...v, exames: exs.filter((e) => e.agenda_id === v.id)
       .map((e) => ({ id: e.id, nome: e.nome_arquivo, tipo: e.tipo, criado_em: e.criado_em })) } : v;
     return json(d, 200, { ok: true, nome: primeiroNome(p.nome), exames_ok: !!exs, medico: uma?.nome_publico || "", agendamento: ags.length > 0,
-      agendas: ags.map((a) => ({ slug: a.slug, medico: a.cfg.nome_publico, modo: a.cfg.modo, duracao_min: a.cfg.duracao_min })),
+      agendas: ags.map((a) => ({ slug: a.slug, medico: a.cfg.nome_publico, modo: a.cfg.modo, duracao_min: a.cfg.duracao_min, modalidades: modalidades(a.cfg) })),
       modo: uma?.modo || "aprovar", duracao_min: uma?.duracao_min || 30,
       proximas: prox.map(vistaConsulta).map(comExames), anteriores: ant.map(vistaConsulta), documentos: docs, acessos: (await d.acessos(p.id)).slice(0, 30),
       ...(await extrasInicio(d, p.id, nomes)) });
@@ -383,11 +389,29 @@ export async function handle(req: Request, d: Deps): Promise<Response> {
     if (!horariosDoDia(cfg, data, oc, agora).includes(fmt(hora))) return json(d, 409, { erro: "horario_indisponivel" });
     const motivo = String(b?.motivo || "").replace(/\s+/g, " ").trim().slice(0, 200);
     const status = cfg.modo === "confirmar" ? "marcada" : "solicitada";
+    // mesma regra do link de agendamento: valor e Pix vêm de "Tipos de consulta e valores"
+    const mods = modalidades(cfg); const mod = mods.find((m) => m.tipo === (b?.modalidade || "presencial")) || (b?.modalidade ? null : mods[0]);
+    if (!mod) return json(d, 400, { erro: "modalidade_invalida" });
+    const token = mod.pix !== "nao" ? b64url(d.aleatorio(24)) : null;
     const r = await d.inserirConsulta({ profissional_id: dono, paciente_id: p.id, nome: null, telefone: p.telefone, data, hora: fmt(hora),
-      duracao_min: cfg.duracao_min, tipo: "Consulta (portal do paciente)", status, origem: "portal", observacao: motivo || null });
+      duracao_min: cfg.duracao_min, tipo: mod.tipo === "teleconsulta" ? "Teleconsulta (portal do paciente)" : "Consulta (portal do paciente)", status, origem: "portal", observacao: motivo || null,
+      modalidade: mod.tipo, valor: mod.valor || null, pagamento_status: mod.pix === "obrigatorio" ? "aguardando" : mod.pix === "opcional" ? "opcional" : null,
+      ...(token ? { token_hash: await sha256(token) } : {}) });
     if (!r.ok) return json(d, r.conflito ? 409 : 500, { erro: r.conflito ? "horario_indisponivel" : "falha_ao_gravar" });
-    await log(status === "solicitada" ? "pediu uma consulta" : "marcou uma consulta", dataBR(data) + " " + fmt(hora) + (cfg.nome_publico ? " · " + cfg.nome_publico : ""));
-    return json(d, 200, { ok: true, status, data, hora: fmt(hora), medico: cfg.nome_publico });
+    await log(status === "solicitada" ? "pediu uma consulta" : "marcou uma consulta", dataBR(data) + " " + fmt(hora) + (cfg.nome_publico ? " · " + cfg.nome_publico : "") + (mod.tipo === "teleconsulta" ? " · teleconsulta" : ""));
+    return json(d, 200, { ok: true, status, data, hora: fmt(hora), medico: cfg.nome_publico, modalidade: mod.tipo, valor: mod.valor || null, pix: mod.pix, ...(token ? { token } : {}) });
+  }
+
+  if (acao === "pagar") {
+    // abre a página da consulta (Pix e, na teleconsulta, a sala de vídeo) com um link novo; o link anterior deixa de valer
+    const x = (await minhas()).find((c) => c.id === String(b?.id || ""));
+    if (!x) return json(d, 404, { erro: "consulta_nao_encontrada" });
+    if (!((Number(x.valor) > 0 && PAGAVEIS.includes(String(x.pagamento_status))) || x.modalidade === "teleconsulta")) return json(d, 409, { erro: "sem_cobranca" });
+    if (!["marcada", "confirmada"].includes(x.status) || passou(x)) return json(d, 409, { erro: x.status === "solicitada" ? "aguardando_confirmacao" : "consulta_encerrada" });
+    const token = b64url(d.aleatorio(24));
+    await d.atualizarConsulta(x.id, { token_hash: await sha256(token) });
+    await log("abriu o pagamento", "consulta de " + dataBR(x.data) + (x.hora ? " " + String(x.hora).slice(0, 5) : ""));
+    return json(d, 200, { ok: true, token });
   }
 
   if (acao === "informe") {

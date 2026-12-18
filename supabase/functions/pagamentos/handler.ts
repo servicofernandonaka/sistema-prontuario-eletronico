@@ -6,6 +6,7 @@
 // Aviso do Asaas:  POST .../pagamentos/webhook  com o cabeçalho asaas-access-token
 // Ações da equipe (login com 2 fatores):  estornar {agenda_id, motivo?} · sincronizar {agenda_id}
 //   · simular_pagamento / simular_devolucao {agenda_id} (só no modo de teste) · saldo · configuracao
+//   · gerar_pix {agenda_id, cpf?} (QR para a equipe mostrar) · link_pagamento {agenda_id} (link novo da página da consulta)
 // Regra do CFM (pareceres 8/2023 e 20/2020): se a consulta não acontecer, o valor volta inteiro
 // ou a consulta é remarcada. Nada fica retido; por isso não há multa nem sinal aqui.
 import { sha256, agoraSP, cpfValido, soDigitos } from "../agenda-publica/handler.ts";
@@ -26,7 +27,7 @@ export type Deps = {
   porId: (id: string) => Promise<Linha | null>;
   porCobranca: (cobranca: string) => Promise<Linha | null>;
   atualizar: (id: string, patch: Record<string, unknown>) => Promise<void>;
-  paciente: (id: string) => Promise<{ cpf?: string | null; email?: string | null } | null>;
+  paciente: (id: string) => Promise<{ nome?: string | null; cpf?: string | null; email?: string | null } | null>;
   registrarEvento: (ev: { id: string; evento: string; cobranca_id: string | null; agenda_id: string | null; valor: number | null }) => Promise<boolean>;
   quem: (authorization: string | null) => Promise<Quem | null>;
 };
@@ -126,11 +127,12 @@ async function gerarPix(deps: Deps, l: Linha, cpfCorpo: unknown) {
   if (cpf && !cpfValido(cpf)) return json(deps, 400, { erro: "cpf_invalido" });
   if (!cpf) cpf = soDigitos(dp.cpf);
   let email = typeof dp.email === "string" ? dp.email : "";
-  if ((!cpf || !email) && l.paciente_id) { const pa = await deps.paciente(l.paciente_id); cpf = cpf || soDigitos(pa?.cpf); email = email || String(pa?.email || ""); }
+  let nome = String(l.nome || "").trim();
+  if ((!cpf || !email || !nome) && l.paciente_id) { const pa = await deps.paciente(l.paciente_id); cpf = cpf || soDigitos(pa?.cpf); email = email || String(pa?.email || ""); nome = nome || String(pa?.nome || "").trim(); }
   if (!cpf || !cpfValido(cpf)) return json(deps, 400, { erro: "cpf_necessario" });
   let cliente = l.asaas_cliente_id || "";
   if (!cliente) {
-    const c = await deps.asaas("POST", "/customers", { name: l.nome, cpfCnpj: cpf, ...(email ? { email } : {}), notificationDisabled: true, externalReference: l.id });
+    const c = await deps.asaas("POST", "/customers", { name: nome || "Paciente", cpfCnpj: cpf, ...(email ? { email } : {}), notificationDisabled: true, externalReference: l.id });
     if (c.status !== 200 || !c.json?.id) return erroAsaas(deps, c);
     cliente = c.json.id;
   }
@@ -223,6 +225,18 @@ async function equipe(deps: Deps, req: Request, acao: string, b: any) {
     if (r.status !== 200) return erroAsaas(deps, r);
     await sincronizar(deps, l); return json(deps, 200, { ok: true, pagamento_status: l.pagamento_status || null });
   }
+  if (acao === "gerar_pix") {
+    // a equipe gera o Pix da consulta (ex.: marcada na agenda) para mostrar o QR ou mandar o copia e cola ao paciente
+    return gerarPix(deps, l, b?.cpf);
+  }
+  if (acao === "link_pagamento") {
+    // link da página da consulta para o paciente pagar (e, na teleconsulta, entrar no vídeo); um link anterior deixa de valer
+    if (!(num(l.valor) > 0 && PAGAVEIS.includes(String(l.pagamento_status)))) return json(deps, 409, { erro: "sem_cobranca" });
+    if (!ATIVAS.includes(l.status) || passou(l, deps)) return json(deps, 409, { erro: "consulta_indisponivel" });
+    const token = b64url(deps.aleatorio(24));
+    await deps.atualizar(l.id, { token_hash: await sha256(token) });
+    return json(deps, 200, { ok: true, token });
+  }
   if (acao === "estornar") {
     // devolver dinheiro: só o mestre ou o profissional da própria consulta
     if (!(mestre || (q.papel === "profissional" && l.profissional_id === q.id))) return json(deps, 403, { erro: "sem_permissao" });
@@ -255,6 +269,6 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const r = await sincronizar(deps, l);
     return json(deps, 200, { ok: true, pagamento: l.pagamento_status || null, pago: ["pago", "pago_no_local"].includes(String(l.pagamento_status)), mudou: r.mudou });
   }
-  if (["estornar", "sincronizar", "simular_pagamento", "simular_devolucao", "saldo", "configuracao"].includes(acao)) return equipe(deps, req, acao, b);
+  if (["estornar", "sincronizar", "simular_pagamento", "simular_devolucao", "gerar_pix", "link_pagamento", "saldo", "configuracao"].includes(acao)) return equipe(deps, req, acao, b);
   return json(deps, 400, { erro: "acao_invalida" });
 }

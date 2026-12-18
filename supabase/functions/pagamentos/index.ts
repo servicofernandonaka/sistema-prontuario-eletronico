@@ -23,7 +23,7 @@ Deno.serve((req) => handle(req, {
   porId: async (id) => (await admin.from("pep_agenda").select(COLS).eq("id", id).maybeSingle()).data,
   porCobranca: async (c) => (await admin.from("pep_agenda").select(COLS).eq("asaas_cobranca_id", c).maybeSingle()).data,
   atualizar: async (id, patch) => { const { error } = await admin.from("pep_agenda").update(patch).eq("id", id); if (error) throw error; },
-  paciente: async (id) => (await admin.from("pep_pacientes").select("cpf,email").eq("id", id).maybeSingle()).data,
+  paciente: async (id) => (await admin.from("pep_pacientes").select("nome,cpf,email").eq("id", id).maybeSingle()).data,
   registrarEvento: async (ev) => { const { error } = await admin.from("pep_pagamento_eventos").insert(ev); if (error && error.code !== "23505") throw error; return !error; },
   quem: async (auth) => {
     const jwt = (auth || "").replace(/^Bearer\s+/i, "");

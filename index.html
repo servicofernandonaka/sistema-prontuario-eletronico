@@ -1267,6 +1267,10 @@ textarea.voz-ouvindo{border-color:var(--err)!important;box-shadow:0 0 0 4px colo
       <div class="field"><label>Duração (min)</label><input id="ag-dur" class="f" type="number" min="5" step="5" value="30"></div>
       <div class="field"><label>Tipo</label><select id="ag-tipo" class="f"><option>Consulta</option><option>Retorno</option><option>Encaixe</option><option>Avaliação</option><option>Procedimento</option></select></div>
     </div>
+    <div class="grid">
+      <div class="field"><label>Valor (R$, opcional)</label><input id="ag-valor" class="f" inputmode="decimal" placeholder="vazio = não cobra pelo sistema"></div>
+      <div class="field"><label>Pix</label><select id="ag-pix" class="f"><option value="opcional">Paga no dia ou por Pix</option><option value="aguardando">Pix antes da consulta</option></select></div>
+    </div>
     <div class="field" style="margin:0"><label>Observação (opcional)</label><input id="ag-obs" class="f"></div>
   </div>
   <div class="mf"><button class="btn ghost" data-close>Cancelar</button><button class="btn primary" id="ag-salvar">Marcar consulta</button></div>
@@ -2222,7 +2226,9 @@ async function chamarFuncaoEquipe(nome,corpo){
   const MSG={mfa_necessario:'entre com a verificação em duas etapas para usar pagamentos',login_necessario:'sessão expirada, entre de novo',so_mestre:'só a conta mestre pode ver isto',
     sem_permissao:'só a conta mestre ou o profissional da consulta pode devolver',nada_a_devolver:'esta consulta não tem Pix pago para devolver',pagamento_indisponivel:'o Pix ainda não está ligado (falta a chave do Asaas no Supabase)',
     chave_asaas_invalida:'a chave do Asaas foi recusada',so_no_teste:'isto só funciona no modo de teste',sem_pix:'esta consulta ainda não tem Pix gerado',sem_devolucao:'esta consulta não tem devolução em andamento',
-    asaas_recusou:'o Asaas recusou'+(j.detalhe?': '+j.detalhe:'')+(/saldo insuficiente/i.test(j.detalhe||'')?' Para devolver, a conta do Asaas precisa ter o valor inteiro em saldo, porque a taxa do Pix já saiu.':''),sem_email:'o paciente não tem e-mail cadastrado',consulta_inativa:'a consulta não está marcada',consulta_passou:'a consulta já passou',nao_encontrada:'consulta não encontrada'};
+    asaas_recusou:'o Asaas recusou'+(j.detalhe?': '+j.detalhe:'')+(/saldo insuficiente/i.test(j.detalhe||'')?' Para devolver, a conta do Asaas precisa ter o valor inteiro em saldo, porque a taxa do Pix já saiu.':''),sem_email:'o paciente não tem e-mail cadastrado',consulta_inativa:'a consulta não está marcada',consulta_indisponivel:'a consulta não está marcada ou já passou',sem_cobranca:'esta consulta não tem valor a pagar pelo sistema',
+    cpf_necessario:'o paciente precisa ter CPF no cadastro para o Asaas gerar o Pix',cpf_invalido:'o CPF do paciente é inválido',muitas_tentativas:'o Pix desta consulta já foi gerado muitas vezes',
+    qr_indisponivel:'o Asaas não devolveu o QR Code'+(j.detalhe?': '+j.detalhe:''),consulta_passou:'a consulta já passou',nao_encontrada:'consulta não encontrada'};
   throw new Error(MSG[j.erro]||(st===404&&!j.erro?'a função ainda não foi publicada no Supabase':(j.erro||error.message||'erro')));
 }
 function ligarPagamentos(box,lista){
@@ -2250,8 +2256,12 @@ function abrirPagamento(a){
   if(podeDevolver) corpo+='<div class="muted" style="font-size:12.5px;margin-top:10px">Ao devolver, o Asaas manda o valor de volta para o Pix de quem pagou. A taxa do Pix não volta para você e precisa haver saldo na conta.</div>';
   const bts=[];
   if(a.asaas_cobranca_id) bts.push('<button class="btn ghost" id="pg-sync">Atualizar pelo Asaas</button>');
-  if(a.asaas_cobranca_id&&['aguardando','vencido'].includes(a.pagamento_status)) bts.push('<button class="btn ghost" id="pg-sim" title="Só funciona no modo de teste do Asaas">Simular Pix pago (teste)</button>');
+  if(a.asaas_cobranca_id&&['aguardando','opcional','vencido'].includes(a.pagamento_status)) bts.push('<button class="btn ghost" id="pg-sim" title="Só funciona no modo de teste do Asaas">Simular Pix pago (teste)</button>');
   if(a.asaas_cobranca_id&&a.pagamento_status==='estorno_em_andamento') bts.push('<button class="btn ghost" id="pg-simdev" title="Só funciona no modo de teste do Asaas">Concluir devolução (teste)</button>');
+  const podeCobrar=Number(a.valor)>0&&['aguardando','opcional','vencido'].includes(a.pagamento_status)&&['marcada','confirmada'].includes(a.status)&&a.data>=hojeISO();
+  if(podeCobrar){ bts.push('<button class="btn ghost" id="pg-gerar">Gerar Pix</button>'); bts.push('<button class="btn ghost" id="pg-link">Link para o paciente</button>'); }
+  else if(Number(a.valor)>0&&a.status==='solicitada'&&['aguardando','opcional'].includes(a.pagamento_status)) corpo+='<div class="muted" style="font-size:12.5px;margin-top:10px">O Pix fica disponível depois que você aceitar o pedido.</div>';
+  corpo+='<div id="pg-extra" style="margin-top:10px"></div>';
   if(semPix&&a.status!=='cancelada') bts.push('<button class="btn ghost" id="pg-local">Recebido no local</button>');
   if(a.pagamento_status==='pago_no_local') bts.push('<button class="btn ghost" id="pg-desfaz">Desfazer “recebido no local”</button>');
   if(podeDevolver) bts.push('<button class="btn" id="pg-dev" style="background:#c62828;color:#fff">Devolver '+esc(reaisBR(a.valor_pago||a.valor))+'</button>');
@@ -2263,6 +2273,23 @@ function abrirPagamento(a){
   if(q('#pg-sync')) q('#pg-sync').onclick=e=>rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'sincronizar',agenda_id:a.id}); fim(r.mudou?'Pagamento atualizado ✓':'Nada mudou no Asaas'+(r.situacao?' ('+r.situacao+')':'')); });
   if(q('#pg-sim')) q('#pg-sim').onclick=e=>rodar(e.target,async()=>{ await chamarFuncaoEquipe('pagamentos',{acao:'simular_pagamento',agenda_id:a.id}); fim('Pix de teste marcado como pago ✓'); });
   if(q('#pg-simdev')) q('#pg-simdev').onclick=e=>rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'simular_devolucao',agenda_id:a.id}); fim(r.pagamento_status==='estornado'?'Devolução de teste concluída ✓':'Pedido enviado ao Asaas; toque em Atualizar daqui a pouco'); });
+  if(q('#pg-gerar')) q('#pg-gerar').onclick=e=>rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'gerar_pix',agenda_id:a.id});
+    if(r.pago){ fim('Esta consulta já está paga ✓'); return; }
+    const ex=q('#pg-extra'); ex.innerHTML=(r.qr?'<img alt="QR Code do Pix" style="width:180px;height:180px;display:block;margin:0 auto 8px" src="data:image/png;base64,'+esc(r.qr)+'">':'')+
+      '<div class="muted" style="font-size:12.5px;margin-bottom:4px">Pix copia e cola ('+esc(reaisBR(r.valor))+')</div><textarea class="f" rows="3" readonly id="pg-cc"></textarea>'+
+      '<div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn ghost sm" id="pg-cc-cop">Copiar</button></div>';
+    q('#pg-cc').value=r.copia_e_cola||''; q('#pg-cc-cop').onclick=()=>navigator.clipboard.writeText(r.copia_e_cola||'').then(()=>toast('Copiado ✓'),()=>toast('Não consegui copiar',true));
+    e.target.disabled=false; e.target.textContent='Mostrar de novo';
+    if(!q('#pg-sim')){ const bs=document.createElement('button'); bs.className='btn ghost'; bs.id='pg-sim'; bs.textContent='Simular Pix pago (teste)'; e.target.after(bs);
+      bs.onclick=ev=>rodar(ev.target,async()=>{ await chamarFuncaoEquipe('pagamentos',{acao:'simular_pagamento',agenda_id:a.id}); fim('Pix de teste marcado como pago ✓'); }); } });
+  if(q('#pg-link')) q('#pg-link').onclick=e=>{ if(!confirm('Criar o link de pagamento para '+nomeDaConsulta(a)+'?\nSe o paciente já recebeu um link desta consulta, aquele deixa de valer (o do lembrete por e-mail continua).')) return;
+    rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'link_pagamento',agenda_id:a.id});
+      const url=new URL('consulta.html',location.href).href.split('?')[0].split('#')[0]+'#'+r.token;
+      const ex=q('#pg-extra'); ex.innerHTML='<div class="muted" style="font-size:12.5px;margin-bottom:4px">Link da consulta para o paciente pagar o Pix'+(a.modalidade==='teleconsulta'?' e entrar na teleconsulta':'')+'</div>'+
+        '<div class="ao-url" style="word-break:break-all">'+esc(url)+'</div><div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap"><button class="btn ghost sm" id="pg-l-cop">Copiar link</button><button class="btn ghost sm" id="pg-l-wa">Enviar por WhatsApp</button></div>';
+      q('#pg-l-cop').onclick=()=>navigator.clipboard.writeText(url).then(()=>toast('Link copiado ✓'),()=>toast('Não consegui copiar',true));
+      q('#pg-l-wa').onclick=()=>window.open('https://wa.me/'+(d=>d.length===10||d.length===11?'55'+d:/^55\d{10,11}$/.test(d)?d:'')(String(a.telefone||'').replace(/\D/g,''))+'?text='+encodeURIComponent('Segue o link da sua consulta de '+quandoTxt(a,true)+', para o pagamento por Pix: '+url),'_blank','noopener');
+      e.target.disabled=false; }); };
   if(q('#pg-local')) q('#pg-local').onclick=e=>rodar(e.target,async()=>{
     const {error}=await sb.from('pep_agenda').update({pagamento_status:'pago_no_local',pago_em:new Date().toISOString()}).eq('id',a.id);
     if(error) throw new Error('Não consegui salvar: '+error.message); fim('Marcado como pago no local ✓'); });
@@ -2384,7 +2411,7 @@ function abrirNovaConsulta(){
   $('ag-cad').style.display='';
   $('ag-nome').value=''; $('ag-tel').value='';
   $('ag-cdata').value=agendaData; $('ag-hora').value=''; $('ag-dur').value='30';
-  $('ag-tipo').value='Consulta'; $('ag-obs').value='';
+  $('ag-tipo').value='Consulta'; $('ag-obs').value=''; $('ag-valor').value=''; $('ag-pix').value='opcional';
   const pc=$('ag-prof-campo'), ps=$('ag-prof');
   if(profsEquipe.length>1||papelAtual==='secretaria'){ pc.hidden=false;
     ps.innerHTML=profsEquipe.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.nome)+'</option>').join('');
@@ -2431,6 +2458,8 @@ $('ag-salvar').onclick=async()=>{
   const reg={ data:$('ag-cdata').value, hora:$('ag-hora').value||null, duracao_min:Number($('ag-dur').value)||30,
     tipo:$('ag-tipo').value.trim()||null, observacao:$('ag-obs').value.trim()||null, origem:'manual',
     paciente_id: av?null:agConsultaPac.id, nome: av?$('ag-nome').value.trim():null, telefone: av?($('ag-tel').value.trim()||null):null };
+  { const tv=$('ag-valor').value.trim(); if(tv){ let t=tv.replace(/^R\$\s*/,''); if(t.includes(',')) t=t.replace(/\./g,'').replace(',','.'); const v=Math.round(Number(t)*100)/100;
+      if(!(v>0&&v<=10000)){ toast('Valor inválido. Ex.: 300,00',true); return; } reg.valor=v; reg.pagamento_status=$('ag-pix').value; } }
   if(!$('ag-prof-campo').hidden){ if(!$('ag-prof').value){ toast('Escolha o profissional',true); return; } reg.profissional_id=$('ag-prof').value; }
   { const pid=reg.profissional_id||usuarioAtual;
     try{ const cfgs=await configsAgenda(); let qe=sb.from('pep_agenda').select('id,hora,duracao_min,nome,paciente_id,status').eq('data',reg.data).neq('status','cancelada');

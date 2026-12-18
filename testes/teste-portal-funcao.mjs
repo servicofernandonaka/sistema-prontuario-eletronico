@@ -240,4 +240,27 @@ r = await chamar({ acao: "espera_sair", sessao: S9, id: db.espera[0].id }); ok(r
   db.anexos.push({ id: "axv", paciente_id: "p1", origem: "portal", agenda_id: "gz", nome_arquivo: "antigo.pdf", tipo: "exame_lab", criado_em: "2026-01-05" });
   r = await chamar({ acao: "exame_remover", sessao: S9, exame_id: "axv" }); ok(r.s === 409, "exames: depois da consulta o exame fica no prontuário");
 }
+// ---------- Pix no portal (mesma regra do link de agendamento) ----------
+{
+  const SP = "SESSAO_PIX_PORTAL_0123456789abcdef";
+  db.sessoes.push({ id: "spix", owner_id: DR, paciente_id: "p2", token_hash: sha(SP), revogada: false, criado_em: new Date(AGORA).toISOString(), ultimo_uso: new Date(AGORA).toISOString(), expira_em: "2027-12-01T00:00:00Z" });
+  db.agenda.filter((x) => x.paciente_id === "p2").forEach((x) => { x.status = "atendida"; });
+  agendasTeste = [{ owner_id: DR, slug: "slugDrTeste01", config: { ...cfg, modo: "confirmar", teleconsulta: true, valor_presencial: "300,00", pix_presencial: "opcional", valor_teleconsulta: 200 } }];
+  let r = await chamar({ acao: "inicio", sessao: SP });
+  ok(r.j.agendas[0].modalidades.length === 2 && r.j.agendas[0].modalidades[1].pix === "obrigatorio", "portal: mostra presencial e teleconsulta com o valor");
+  r = await chamar({ acao: "marcar", sessao: SP, data: "2026-12-08", hora: "08:00" }); let nv = db.agenda.at(-1);
+  ok(r.s === 200 && r.j.pix === "opcional" && r.j.token && nv.valor === 300 && nv.pagamento_status === "opcional" && nv.modalidade === "presencial" && nv.token_hash === sha(r.j.token), "portal: presencial com valor marca com Pix opcional e link");
+  r = await chamar({ acao: "marcar", sessao: SP, data: "2026-12-08", hora: "08:30", modalidade: "teleconsulta" }); const tele = db.agenda.at(-1);
+  ok(r.s === 200 && r.j.pix === "obrigatorio" && tele.pagamento_status === "aguardando" && tele.valor === 200 && /Teleconsulta/.test(tele.tipo), "portal: teleconsulta com valor fica aguardando o Pix");
+  r = await chamar({ acao: "inicio", sessao: SP }); const vt = r.j.proximas.find((x) => x.id === tele.id);
+  ok(vt && vt.pode_pagar && vt.valor === 200 && vt.modalidade === "teleconsulta", "portal: a consulta mostra o Pix a pagar");
+  const antes = tele.token_hash; r = await chamar({ acao: "pagar", sessao: SP, id: tele.id });
+  ok(r.s === 200 && r.j.token && tele.token_hash === sha(r.j.token) && tele.token_hash !== antes, "portal: Pagar gera link novo da consulta");
+  r = await chamar({ acao: "pagar", sessao: SP, id: "g1" }); ok(r.s === 404, "portal: não abre pagamento de consulta de outro paciente");
+  agendasTeste = [{ owner_id: DR, slug: "slugDrTeste01", config: { ...cfg, modo: "confirmar" } }];
+  tele.status = "cancelada"; db.agenda.at(-2).status = "cancelada";
+  r = await chamar({ acao: "marcar", sessao: SP, data: "2026-12-08", hora: "09:00" }); nv = db.agenda.at(-1);
+  ok(r.s === 200 && !r.j.token && nv.valor === null && nv.pagamento_status === null, "portal: sem valor cadastrado, marca sem cobrança");
+  r = await chamar({ acao: "pagar", sessao: SP, id: nv.id }); ok(r.s === 409, "portal: sem valor não há pagamento");
+}
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);

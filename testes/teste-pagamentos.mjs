@@ -94,4 +94,23 @@ deps.env.ASAAS_AMBIENTE = "sandbox"; semChavePix = false;
 delete deps.env.ASAAS_API_KEY; linhas[ID2].pagamento_status = "opcional";
 r = await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" }); ok(r.s === 503, "sem chave do Asaas o Pix fica indisponível");
 ok(iguais("abc", "abc") && !iguais("abc", "abd") && !iguais("", ""), "comparação da senha do aviso");
+// equipe: Pix e link para consulta marcada na agenda (sem token, paciente do cadastro)
+{
+  deps.env.ASAAS_API_KEY = "chave_teste";
+  const ID3 = "33333333-2222-3333-4444-555555555555";
+  linhas[ID3] = { id: ID3, profissional_id: "dr", paciente_id: "pac3", nome: null, data: "2026-11-30", hora: "10:00", status: "marcada", modalidade: "presencial", valor: 300,
+    pagamento_status: "opcional", pix_tentativas: 0, dados_paciente: null, token_hash: null };
+  deps.paciente = async (id) => id === "pac3" ? { nome: "Ana do Cadastro", cpf: "529.982.247-25", email: null } : null;
+  quem = null; let r = await chamar({ acao: "gerar_pix", agenda_id: ID3 }); ok(r.s === 401, "gerar Pix pela equipe exige login");
+  quem = { id: "sec", papel: "secretaria", mfa: true, veAgenda: async () => true }; chamadas.length = 0;
+  r = await chamar({ acao: "gerar_pix", agenda_id: ID3 });
+  ok(r.s === 200 && r.j.copia_e_cola && linhas[ID3].asaas_cobranca_id, "equipe gera o Pix da consulta marcada na agenda");
+  ok(chamadas.find((c) => c[1] === "/customers")?.[2].name === "Ana do Cadastro", "o nome do Asaas vem do cadastro do paciente");
+  r = await chamar({ acao: "link_pagamento", agenda_id: ID3 });
+  ok(r.s === 200 && r.j.token && linhas[ID3].token_hash === sha(r.j.token), "equipe cria o link da consulta para o paciente");
+  r = await chamar({ acao: "pix", token: r.j.token }); ok(r.s === 200 && r.j.copia_e_cola, "o paciente abre o Pix pelo link criado pela equipe");
+  linhas[ID3].valor = null; r = await chamar({ acao: "link_pagamento", agenda_id: ID3 }); ok(r.s === 409, "sem valor não cria link de pagamento");
+  linhas[ID3].valor = 300; linhas[ID3].status = "cancelada"; r = await chamar({ acao: "link_pagamento", agenda_id: ID3 }); ok(r.s === 409, "consulta cancelada não cria link");
+  quem = { id: "x", papel: "secretaria", mfa: true, veAgenda: async () => false }; r = await chamar({ acao: "gerar_pix", agenda_id: ID3 }); ok(r.s === 404, "não gera Pix de consulta que a pessoa não vê");
+}
 console.log(falhas ? falhas + " falha(s)" : "tudo certo"); process.exit(falhas ? 1 : 0);
