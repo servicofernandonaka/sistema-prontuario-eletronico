@@ -133,15 +133,16 @@ async function gerarPix(deps: Deps, l: Linha, cpfCorpo: unknown) {
     pix_tentativas: (l.pix_tentativas || 0) + 1, ...(l.pagamento_status === "vencido" ? { pagamento_status: l.modalidade === "teleconsulta" ? "aguardando" : "opcional" } : {}),
     ...(soDigitos(dp.cpf) ? {} : { dados_paciente: { ...dp, cpf } }) });
   const falha: { erro?: string } = {};
-  let qr = await qrDaCobranca(deps, cob.json.id, falha);
-  // só no modo de teste: conta de teste sem chave Pix ganha uma chave aleatória (EVP) e tenta de novo
-  if (!qr && sandbox(deps.env) && /chave pix/i.test(falha.erro || "")) {
-    const k = await deps.asaas("POST", "/pix/addressKeys", { type: "EVP" });
-    if (k.status !== 200) return erroAsaas(deps, k);
-    if (deps.esperar) await deps.esperar(3000);
-    qr = await qrDaCobranca(deps, cob.json.id, falha);
+  const qr = await qrDaCobranca(deps, cob.json.id, falha);
+  if (!qr) {
+    // o Asaas diz que falta chave Pix: no modo de teste, mostra a situação das chaves da conta (sem a chave em si)
+    let chaves: string[] | null = null;
+    if (sandbox(deps.env) && /chave pix/i.test(falha.erro || "")) {
+      const k = await deps.asaas("GET", "/pix/addressKeys");
+      if (k.status === 200 && Array.isArray(k.json?.data)) chaves = k.json.data.map((x: any) => `${String(x?.type || "")}:${String(x?.status || "")}`);
+    }
+    return json(deps, 502, { erro: "qr_indisponivel", detalhe: falha.erro || null, ...(chaves ? { chaves_pix: chaves } : {}) });
   }
-  if (!qr) return json(deps, 502, { erro: "qr_indisponivel", detalhe: falha.erro || null });
   return json(deps, 200, { ok: true, valor, ...qr });
 }
 

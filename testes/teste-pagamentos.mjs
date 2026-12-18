@@ -17,7 +17,7 @@ const chamadas = []; let cobrancas = {}; let n = 0; let recusarRefund = false; l
 const asaas = async (m, c, corpo) => { chamadas.push([m, c, corpo]);
   if (m === "POST" && c === "/customers") return { status: 200, json: { id: "cus_1" } };
   if (m === "POST" && c === "/payments") { const id = "pay_" + (++n); cobrancas[id] = { id, status: "PENDING", value: corpo.value }; return { status: 200, json: cobrancas[id] }; }
-  if (m === "POST" && c === "/pix/addressKeys") { semChavePix = false; return { status: 200, json: { id: "k1", status: "ACTIVE" } }; }
+  if (m === "GET" && c === "/pix/addressKeys") return { status: 200, json: { data: [{ key: "segredo-da-chave", type: "EVP", status: "AWAITING_ACTIVATION" }] } };
   let r = c.match(/^\/payments\/(pay_\d+)\/pixQrCode$/); if (r && semChavePix) return { status: 400, json: { errors: [{ description: "Você não possui uma chave Pix cadastrada para recebimentos de cobranças via Pix." }] } };
   if (r) return { status: 200, json: { encodedImage: "IMG", payload: "000201PIX", expirationDate: "2027-11-30 23:59:59" } };
   r = c.match(/^\/payments\/(pay_\d+)\/refund$/); if (r) return recusarRefund ? { status: 400, json: { errors: [{ description: "Saldo insuficiente" }] } } : { status: 200, json: { ...cobrancas[r[1]], status: "REFUND_REQUESTED" } };
@@ -76,13 +76,13 @@ linhas[ID2] = { ...linhas[ID], id: ID2, token_hash: sha("outroTokenDoPaciente_22
 await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" });
 r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 200 && linhas[ID2].pagamento_status === "pago", "simula o Pix no modo de teste");
 deps.env.ASAAS_AMBIENTE = "producao"; r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 403, "simulação bloqueada fora do teste"); deps.env.ASAAS_AMBIENTE = "sandbox";
-// conta de teste sem chave Pix: cria uma chave aleatória e o QR sai
+// conta de teste sem chave Pix: mostra a situação das chaves, sem a chave em si, e não cria nada
 linhas[ID2].pagamento_status = "opcional"; linhas[ID2].asaas_cobranca_id = null; linhas[ID2].pix_tentativas = 0; semChavePix = true; chamadas.length = 0;
 r = await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" });
-ok(r.s === 200 && r.j.copia_e_cola && chamadas.some((x) => x[1] === "/pix/addressKeys" && x[2]?.type === "EVP"), "no teste, conta sem chave Pix ganha chave aleatória e o QR sai");
+ok(r.s === 502 && r.j.chaves_pix?.[0] === "EVP:AWAITING_ACTIVATION" && !JSON.stringify(r.j).includes("segredo-da-chave") && !chamadas.some((x) => x[0] === "POST" && x[1] === "/pix/addressKeys"), "no teste, sem chave Pix mostra a situação das chaves e não cria chave");
 deps.env.ASAAS_AMBIENTE = "producao"; semChavePix = true; linhas[ID2].asaas_cobranca_id = null; chamadas.length = 0;
 r = await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" });
-ok(r.s === 502 && /chave Pix/.test(r.j.detalhe || "") && !chamadas.some((x) => x[1] === "/pix/addressKeys"), "na conta real não cria chave Pix sozinho e mostra o motivo");
+ok(r.s === 502 && /chave Pix/.test(r.j.detalhe || "") && !r.j.chaves_pix, "na conta real só mostra o motivo");
 deps.env.ASAAS_AMBIENTE = "sandbox"; semChavePix = false;
 // sem chave
 delete deps.env.ASAAS_API_KEY; linhas[ID2].pagamento_status = "opcional";
