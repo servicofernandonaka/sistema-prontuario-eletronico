@@ -133,7 +133,14 @@ async function gerarPix(deps: Deps, l: Linha, cpfCorpo: unknown) {
     pix_tentativas: (l.pix_tentativas || 0) + 1, ...(l.pagamento_status === "vencido" ? { pagamento_status: l.modalidade === "teleconsulta" ? "aguardando" : "opcional" } : {}),
     ...(soDigitos(dp.cpf) ? {} : { dados_paciente: { ...dp, cpf } }) });
   const falha: { erro?: string } = {};
-  const qr = await qrDaCobranca(deps, cob.json.id, falha);
+  let qr = await qrDaCobranca(deps, cob.json.id, falha);
+  // só no modo de teste: conta de teste sem chave Pix ganha uma chave aleatória (EVP) e tenta de novo
+  if (!qr && sandbox(deps.env) && /chave pix/i.test(falha.erro || "")) {
+    const k = await deps.asaas("POST", "/pix/addressKeys", { type: "EVP" });
+    if (k.status !== 200) return erroAsaas(deps, k);
+    if (deps.esperar) await deps.esperar(3000);
+    qr = await qrDaCobranca(deps, cob.json.id, falha);
+  }
   if (!qr) return json(deps, 502, { erro: "qr_indisponivel", detalhe: falha.erro || null });
   return json(deps, 200, { ok: true, valor, ...qr });
 }
