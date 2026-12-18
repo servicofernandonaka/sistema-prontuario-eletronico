@@ -50,6 +50,16 @@ export function iguais(a: string, b: string) {
   let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0;
 }
 
+// O Asaas manda só a data (ex.: 2026-12-18). Lida como hora UTC, ela virava o dia anterior às 21h em São Paulo.
+// Se a data é hoje, vale a hora de agora; se é outro dia, meio-dia daquele dia em São Paulo.
+function quandoPagou(d: unknown, deps: Deps): string {
+  const agora = new Date(deps.agora()).toISOString();
+  const t = String(d || "");
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t === agoraSP(deps.agora()).data ? agora : new Date(t + "T12:00:00-03:00").toISOString();
+  const ms = Date.parse(t);
+  return t && !isNaN(ms) ? new Date(ms).toISOString() : agora;
+}
+
 // Traduz um evento do aviso (PAYMENT_...) ou a situação de uma cobrança (RECEIVED, REFUNDED...) para o que gravamos na consulta.
 export function patchDoPagamento(l: Linha, sinal: string, pay: any, deps: Deps): Record<string, unknown> | null {
   const s = sinal.replace(/^PAYMENT_/, ""), atual = String(l.pagamento_status || ""), agora = new Date(deps.agora()).toISOString();
@@ -58,7 +68,7 @@ export function patchDoPagamento(l: Linha, sinal: string, pay: any, deps: Deps):
   if (["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH"].includes(s)) {
     if (jaEstorno || atual === "pago" || atual === "devolver") return null;
     const p: Record<string, unknown> = { pagamento_status: ["cancelada", "faltou"].includes(l.status) ? "devolver" : "pago",
-      pago_em: pay?.paymentDate || pay?.clientPaymentDate ? new Date(pay.clientPaymentDate || pay.paymentDate).toISOString() : agora,
+      pago_em: quandoPagou(pay?.clientPaymentDate || pay?.paymentDate, deps),
       valor_pago: num(pay?.value) || null, valor_liquido: num(pay?.netValue) || null };
     return p;
   }

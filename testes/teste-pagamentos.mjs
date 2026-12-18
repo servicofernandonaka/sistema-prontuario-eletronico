@@ -51,6 +51,7 @@ r = await chamar({ id: "evt_x", event: "PAYMENT_RECEIVED", payment: { id: "pay_1
 ok(r.s === 401 && linhas[ID].pagamento_status === "aguardando", "aviso sem a senha certa é recusado");
 r = await aviso("evt_1", "PAYMENT_RECEIVED", { id: "pay_1", value: 150, netValue: 148.01, paymentDate: "2026-11-27", externalReference: ID });
 ok(r.s === 200 && linhas[ID].pagamento_status === "pago" && linhas[ID].valor_liquido === 148.01, "Pix recebido marca a consulta como paga");
+ok(linhas[ID].pago_em === new Date(AGORA).toISOString(), "data de pagamento só com o dia, sendo hoje, fica com a hora de agora (não vira o dia anterior)");
 r = await aviso("evt_1", "PAYMENT_RECEIVED", { id: "pay_1", value: 150 }); ok(r.j.repetido === true, "aviso repetido é ignorado");
 r = await aviso("evt_2", "PAYMENT_RECEIVED", { id: "pay_999", value: 10 }); ok(r.s === 200 && r.j.ignorado === "consulta", "aviso de outra cobrança não mexe em nada");
 // equipe

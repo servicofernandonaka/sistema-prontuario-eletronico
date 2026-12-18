@@ -2222,7 +2222,7 @@ async function chamarFuncaoEquipe(nome,corpo){
   const MSG={mfa_necessario:'entre com a verificação em duas etapas para usar pagamentos',login_necessario:'sessão expirada, entre de novo',so_mestre:'só a conta mestre pode ver isto',
     sem_permissao:'só a conta mestre ou o profissional da consulta pode devolver',nada_a_devolver:'esta consulta não tem Pix pago para devolver',pagamento_indisponivel:'o Pix ainda não está ligado (falta a chave do Asaas no Supabase)',
     chave_asaas_invalida:'a chave do Asaas foi recusada',so_no_teste:'isto só funciona no modo de teste',sem_pix:'esta consulta ainda não tem Pix gerado',
-    asaas_recusou:'o Asaas recusou'+(j.detalhe?': '+j.detalhe:''),sem_email:'o paciente não tem e-mail cadastrado',consulta_inativa:'a consulta não está marcada',consulta_passou:'a consulta já passou',nao_encontrada:'consulta não encontrada'};
+    asaas_recusou:'o Asaas recusou'+(j.detalhe?': '+j.detalhe:'')+(/saldo insuficiente/i.test(j.detalhe||'')?' Para devolver, a conta do Asaas precisa ter o valor inteiro em saldo, porque a taxa do Pix já saiu.':''),sem_email:'o paciente não tem e-mail cadastrado',consulta_inativa:'a consulta não está marcada',consulta_passou:'a consulta já passou',nao_encontrada:'consulta não encontrada'};
   throw new Error(MSG[j.erro]||(st===404&&!j.erro?'a função ainda não foi publicada no Supabase':(j.erro||error.message||'erro')));
 }
 function ligarPagamentos(box,lista){
