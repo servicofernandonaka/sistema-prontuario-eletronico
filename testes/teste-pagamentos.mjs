@@ -21,6 +21,7 @@ const asaas = async (m, c, corpo) => { chamadas.push([m, c, corpo]);
   let r = c.match(/^\/payments\/(pay_\d+)\/pixQrCode$/); if (r && semChavePix) return { status: 400, json: { errors: [{ description: "Você não possui uma chave Pix cadastrada para recebimentos de cobranças via Pix." }] } };
   if (r) return { status: 200, json: { encodedImage: "IMG", payload: "000201PIX", expirationDate: "2027-11-30 23:59:59" } };
   r = c.match(/^\/payments\/(pay_\d+)\/refund$/); if (r) return recusarRefund ? { status: 400, json: { errors: [{ description: "Saldo insuficiente" }] } } : { status: 200, json: { ...cobrancas[r[1]], status: "REFUND_REQUESTED" } };
+  r = c.match(/^\/sandbox\/payment\/(pay_\d+)\/refund\/confirm$/); if (r) { cobrancas[r[1]].status = "REFUNDED"; return { status: 200, json: cobrancas[r[1]] }; }
   r = c.match(/^\/sandbox\/payment\/(pay_\d+)\/confirm$/); if (r) { cobrancas[r[1]].status = "RECEIVED"; cobrancas[r[1]].netValue = 148.01; return { status: 200, json: cobrancas[r[1]] }; }
   r = c.match(/^\/payments\/(pay_\d+)$/); if (r && m === "GET") return cobrancas[r[1]] ? { status: 200, json: cobrancas[r[1]] } : { status: 404, json: {} };
   if (r && m === "DELETE") { cobrancas[r[1]].status = "DELETED"; return { status: 200, json: { deleted: true } }; }
@@ -77,6 +78,10 @@ linhas[ID2] = { ...linhas[ID], id: ID2, token_hash: sha("outroTokenDoPaciente_22
 await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" });
 r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 200 && linhas[ID2].pagamento_status === "pago", "simula o Pix no modo de teste");
 deps.env.ASAAS_AMBIENTE = "producao"; r = await chamar({ acao: "simular_pagamento", agenda_id: ID2 }); ok(r.s === 403, "simulação bloqueada fora do teste"); deps.env.ASAAS_AMBIENTE = "sandbox";
+r = await chamar({ acao: "simular_devolucao", agenda_id: ID2 }); ok(r.s === 409 && r.j.erro === "sem_devolucao", "concluir devolução só quando há uma em andamento");
+r = await chamar({ acao: "estornar", agenda_id: ID2 }); ok(linhas[ID2].pagamento_status === "estorno_em_andamento", "devolução de teste fica em andamento");
+deps.env.ASAAS_AMBIENTE = "producao"; r = await chamar({ acao: "simular_devolucao", agenda_id: ID2 }); ok(r.s === 403, "concluir devolução bloqueado fora do teste"); deps.env.ASAAS_AMBIENTE = "sandbox";
+r = await chamar({ acao: "simular_devolucao", agenda_id: ID2 }); ok(r.s === 200 && linhas[ID2].pagamento_status === "estornado", "conclui a devolução no modo de teste");
 // conta de teste sem chave Pix: mostra a situação das chaves, sem a chave em si, e não cria nada
 linhas[ID2].pagamento_status = "opcional"; linhas[ID2].asaas_cobranca_id = null; linhas[ID2].pix_tentativas = 0; semChavePix = true; chamadas.length = 0;
 r = await chamar({ acao: "pix", token: "outroTokenDoPaciente_222333" });

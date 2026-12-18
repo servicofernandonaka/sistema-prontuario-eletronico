@@ -5,7 +5,7 @@
 // Ações do paciente (token do link da consulta):  pix {token, cpf?}  ·  verificar {token}
 // Aviso do Asaas:  POST .../pagamentos/webhook  com o cabeçalho asaas-access-token
 // Ações da equipe (login com 2 fatores):  estornar {agenda_id, motivo?} · sincronizar {agenda_id}
-//   · simular_pagamento {agenda_id} (só no modo de teste) · saldo · configuracao
+//   · simular_pagamento / simular_devolucao {agenda_id} (só no modo de teste) · saldo · configuracao
 // Regra do CFM (pareceres 8/2023 e 20/2020): se a consulta não acontecer, o valor volta inteiro
 // ou a consulta é remarcada. Nada fica retido; por isso não há multa nem sinal aqui.
 import { sha256, agoraSP, cpfValido, soDigitos } from "../agenda-publica/handler.ts";
@@ -215,6 +215,14 @@ async function equipe(deps: Deps, req: Request, acao: string, b: any) {
     if (r.status !== 200) return erroAsaas(deps, r);
     await sincronizar(deps, l); return json(deps, 200, { ok: true, pagamento_status: l.pagamento_status || null });
   }
+  if (acao === "simular_devolucao") {
+    // no modo de teste o Asaas deixa a devolução pendente até alguém concluir por este endereço
+    if (!sandbox(deps.env)) return json(deps, 403, { erro: "so_no_teste" });
+    if (!l.asaas_cobranca_id || l.pagamento_status !== "estorno_em_andamento") return json(deps, 409, { erro: "sem_devolucao" });
+    const r = await deps.asaas("POST", `/sandbox/payment/${encodeURIComponent(l.asaas_cobranca_id)}/refund/confirm`, {});
+    if (r.status !== 200) return erroAsaas(deps, r);
+    await sincronizar(deps, l); return json(deps, 200, { ok: true, pagamento_status: l.pagamento_status || null });
+  }
   if (acao === "estornar") {
     // devolver dinheiro: só o mestre ou o profissional da própria consulta
     if (!(mestre || (q.papel === "profissional" && l.profissional_id === q.id))) return json(deps, 403, { erro: "sem_permissao" });
@@ -247,6 +255,6 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     const r = await sincronizar(deps, l);
     return json(deps, 200, { ok: true, pagamento: l.pagamento_status || null, pago: ["pago", "pago_no_local"].includes(String(l.pagamento_status)), mudou: r.mudou });
   }
-  if (["estornar", "sincronizar", "simular_pagamento", "saldo", "configuracao"].includes(acao)) return equipe(deps, req, acao, b);
+  if (["estornar", "sincronizar", "simular_pagamento", "simular_devolucao", "saldo", "configuracao"].includes(acao)) return equipe(deps, req, acao, b);
   return json(deps, 400, { erro: "acao_invalida" });
 }

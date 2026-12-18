@@ -2221,7 +2221,7 @@ async function chamarFuncaoEquipe(nome,corpo){
   const st=error.context&&error.context.status;
   const MSG={mfa_necessario:'entre com a verificação em duas etapas para usar pagamentos',login_necessario:'sessão expirada, entre de novo',so_mestre:'só a conta mestre pode ver isto',
     sem_permissao:'só a conta mestre ou o profissional da consulta pode devolver',nada_a_devolver:'esta consulta não tem Pix pago para devolver',pagamento_indisponivel:'o Pix ainda não está ligado (falta a chave do Asaas no Supabase)',
-    chave_asaas_invalida:'a chave do Asaas foi recusada',so_no_teste:'isto só funciona no modo de teste',sem_pix:'esta consulta ainda não tem Pix gerado',
+    chave_asaas_invalida:'a chave do Asaas foi recusada',so_no_teste:'isto só funciona no modo de teste',sem_pix:'esta consulta ainda não tem Pix gerado',sem_devolucao:'esta consulta não tem devolução em andamento',
     asaas_recusou:'o Asaas recusou'+(j.detalhe?': '+j.detalhe:'')+(/saldo insuficiente/i.test(j.detalhe||'')?' Para devolver, a conta do Asaas precisa ter o valor inteiro em saldo, porque a taxa do Pix já saiu.':''),sem_email:'o paciente não tem e-mail cadastrado',consulta_inativa:'a consulta não está marcada',consulta_passou:'a consulta já passou',nao_encontrada:'consulta não encontrada'};
   throw new Error(MSG[j.erro]||(st===404&&!j.erro?'a função ainda não foi publicada no Supabase':(j.erro||error.message||'erro')));
 }
@@ -2251,6 +2251,7 @@ function abrirPagamento(a){
   const bts=[];
   if(a.asaas_cobranca_id) bts.push('<button class="btn ghost" id="pg-sync">Atualizar pelo Asaas</button>');
   if(a.asaas_cobranca_id&&['aguardando','vencido'].includes(a.pagamento_status)) bts.push('<button class="btn ghost" id="pg-sim" title="Só funciona no modo de teste do Asaas">Simular Pix pago (teste)</button>');
+  if(a.asaas_cobranca_id&&a.pagamento_status==='estorno_em_andamento') bts.push('<button class="btn ghost" id="pg-simdev" title="Só funciona no modo de teste do Asaas">Concluir devolução (teste)</button>');
   if(semPix&&a.status!=='cancelada') bts.push('<button class="btn ghost" id="pg-local">Recebido no local</button>');
   if(a.pagamento_status==='pago_no_local') bts.push('<button class="btn ghost" id="pg-desfaz">Desfazer “recebido no local”</button>');
   if(podeDevolver) bts.push('<button class="btn" id="pg-dev" style="background:#c62828;color:#fff">Devolver '+esc(reaisBR(a.valor_pago||a.valor))+'</button>');
@@ -2261,6 +2262,7 @@ function abrirPagamento(a){
   const q=sel=>o.querySelector(sel);
   if(q('#pg-sync')) q('#pg-sync').onclick=e=>rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'sincronizar',agenda_id:a.id}); fim(r.mudou?'Pagamento atualizado ✓':'Nada mudou no Asaas'+(r.situacao?' ('+r.situacao+')':'')); });
   if(q('#pg-sim')) q('#pg-sim').onclick=e=>rodar(e.target,async()=>{ await chamarFuncaoEquipe('pagamentos',{acao:'simular_pagamento',agenda_id:a.id}); fim('Pix de teste marcado como pago ✓'); });
+  if(q('#pg-simdev')) q('#pg-simdev').onclick=e=>rodar(e.target,async()=>{ const r=await chamarFuncaoEquipe('pagamentos',{acao:'simular_devolucao',agenda_id:a.id}); fim(r.pagamento_status==='estornado'?'Devolução de teste concluída ✓':'Pedido enviado ao Asaas; toque em Atualizar daqui a pouco'); });
   if(q('#pg-local')) q('#pg-local').onclick=e=>rodar(e.target,async()=>{
     const {error}=await sb.from('pep_agenda').update({pagamento_status:'pago_no_local',pago_em:new Date().toISOString()}).eq('id',a.id);
     if(error) throw new Error('Não consegui salvar: '+error.message); fim('Marcado como pago no local ✓'); });
