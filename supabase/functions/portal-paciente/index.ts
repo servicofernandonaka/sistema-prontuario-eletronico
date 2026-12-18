@@ -23,7 +23,14 @@ Deno.serve((req) => handle(req, {
   marcarBaixado: async (id) => { await admin.from("pep_portal_docs").update({ baixado_em: new Date().toISOString() }).eq("id", id); },
   urlAssinada: async (path, nome) => (await admin.storage.from(BUCKET).createSignedUrl(path, 60, { download: nome })).data?.signedUrl ?? null,
   acessos: async (pac) => (await admin.from("pep_portal_log").select("em,acao,detalhe").eq("paciente_id", pac).order("em", { ascending: false }).limit(30)).data ?? [],
-  agendasAtivas: async () => ((await admin.from("pep_agenda_config").select("owner_id,slug,config")).data ?? []).filter((x: any) => x.config?.ativo === true),
+  // só agendas ligadas de quem atende: a agenda de uma conta que virou secretaria fica de fora (o app nem mostra essa agenda)
+  agendasAtivas: async () => {
+    const ags = ((await admin.from("pep_agenda_config").select("owner_id,slug,config")).data ?? []).filter((x: any) => x.config?.ativo === true);
+    const eq = await admin.from("pep_equipe").select("user_id,papel,ativo");
+    if (eq.error || !eq.data?.length) return ags;   // sem equipe montada: vale como antes
+    const atende = new Set(eq.data.filter((m: any) => m.ativo !== false && ["mestre", "profissional"].includes(m.papel)).map((m: any) => m.user_id));
+    return ags.filter((a: any) => atende.has(a.owner_id));
+  },
   nomesProfissionais: async (ids) => { const { data } = await admin.from("pep_profissional").select("user_id,nome").in("user_id", ids);
     const m: Record<string, string> = {}; (data ?? []).forEach((x: any) => { if (x.nome) m[x.user_id] = x.nome; }); return m; },
   ocupados: async (owner, de, ate) => (await admin.from("pep_agenda").select("data,hora,duracao_min").eq("profissional_id", owner).gte("data", de).lte("data", ate).in("status", ATIVAS_E_FEITAS)).data ?? [],
